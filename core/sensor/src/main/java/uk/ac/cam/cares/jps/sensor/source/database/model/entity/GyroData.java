@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,7 +12,7 @@ import org.json.JSONObject;
  * The data is stored in the "gyro" table in the database.
  * Measures a device's rate of rotation in rad/s around each of the three physical axes (x, y, and z).
  */
-@Entity(tableName = "gyro")
+@Entity(tableName = "gyro", indices = {@Index("uploaded")})
 public class GyroData extends BaseVector{
 
     /**

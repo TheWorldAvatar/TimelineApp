@@ -76,6 +76,22 @@ public class SensorLocalSource {
         }
     };
 
+    private static final Migration MIGRATION_5_6 = new Migration(5, 6) {
+        @Override
+        public void migrate(@NonNull SupportSQLiteDatabase database) {
+            // Index on "uploaded" so "WHERE uploaded = 0" does not scan the whole table.
+            // Index names must match Room's generated names: index_<table>_<column>.
+            String[] tables = {
+                    "location", "acceleration", "gravity", "gyro", "light",
+                    "magnet", "pressure", "humidity", "sound", "activity_data"
+            };
+            for (String table : tables) {
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_" + table + "_uploaded` ON `"
+                        + table + "` (`uploaded`)");
+            }
+        }
+    };
+
     Context context;
     public LocationDao locationDao;
     public AccelerationDao accelerationDao;
@@ -105,7 +121,7 @@ public class SensorLocalSource {
     public synchronized void initAppDataBase(String dbName) {
         AppDatabase appDatabase = Room.databaseBuilder(context.getApplicationContext(),
                         AppDatabase.class, dbName)
-                .addMigrations(MIGRATION_4_5)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
                 .build();
 
         locationDao = appDatabase.locationDao();

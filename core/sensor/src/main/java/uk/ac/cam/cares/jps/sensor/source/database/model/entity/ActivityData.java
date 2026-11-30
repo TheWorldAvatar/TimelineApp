@@ -2,12 +2,13 @@ package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.annotation.NonNull;
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-@Entity(tableName = "activity_data")
+@Entity(tableName = "activity_data", indices = {@Index("uploaded")})
 public class ActivityData extends SensorData {
 
     public String activityType;
