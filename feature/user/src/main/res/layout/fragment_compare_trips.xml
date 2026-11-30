@@ -17,7 +17,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="?attr/colorSurface"
-            app:navigationIcon="@drawable/ic_back_arrow"
+            app:navigationIcon="@drawable/ic_menu_24"
             app:navigationIconTint="?attr/colorOnSurface"
             app:title="Compare Days"
             app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"

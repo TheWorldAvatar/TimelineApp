@@ -39,6 +39,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.BottomSheetTripPickerBinding;
 import uk.ac.cam.cares.jps.user.databinding.FragmentCompareTripsBinding;
@@ -81,8 +82,11 @@ public class CompareTripsFragment extends Fragment {
         });
         ViewCompat.requestApplyInsets(binding.getRoot());
 
-        binding.compareTopAppbar.setNavigationOnClickListener(v ->
-                requireActivity().getOnBackPressedDispatcher().onBackPressed());
+        binding.compareTopAppbar.setNavigationOnClickListener(v -> {
+            if (getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openNavigationDrawer();
+            }
+        });
 
         View.OnClickListener openPicker = v -> showTripPickerBottomSheet();
         binding.btnOpenTripPicker.setOnClickListener(openPicker);

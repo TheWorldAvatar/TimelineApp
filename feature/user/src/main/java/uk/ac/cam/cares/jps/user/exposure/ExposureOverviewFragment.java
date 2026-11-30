@@ -1,11 +1,14 @@
 package uk.ac.cam.cares.jps.user.exposure;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -18,6 +21,8 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.android.material.color.MaterialColors;
+
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -25,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.TimelineDateNavigationViewModel;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureOverviewBinding;
@@ -73,8 +79,11 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         });
         ViewCompat.requestApplyInsets(root);
 
-        binding.exposureOverviewToolbar.setNavigationOnClickListener(v ->
-                NavHostFragment.findNavController(this).navigateUp());
+        binding.exposureOverviewToolbar.setNavigationOnClickListener(v -> {
+            if (getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openNavigationDrawer();
+            }
+        });
 
         binding.exposureOverviewToolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.action_refresh_exposures) {
@@ -91,16 +100,14 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         binding.btnPrevMonth.setOnClickListener(v -> viewModel.previousMonth());
         binding.btnNextMonth.setOnClickListener(v -> viewModel.nextMonth());
 
-        binding.filterToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
-            if (checkedId == R.id.btn_filter_calculated) {
-                viewModel.setFilter(ExposureOverviewViewModel.Filter.CALCULATED);
-            } else if (checkedId == R.id.btn_filter_missing) {
-                viewModel.setFilter(ExposureOverviewViewModel.Filter.MISSING);
-            } else {
-                viewModel.setFilter(ExposureOverviewViewModel.Filter.ALL);
-            }
-        });
+        binding.tabFilterAll.setOnClickListener(v ->
+                viewModel.setFilter(ExposureOverviewViewModel.Filter.ALL));
+        binding.tabFilterCalculated.setOnClickListener(v ->
+                viewModel.setFilter(ExposureOverviewViewModel.Filter.CALCULATED));
+        binding.tabFilterMissing.setOnClickListener(v ->
+                viewModel.setFilter(ExposureOverviewViewModel.Filter.MISSING));
+
+        viewModel.filter.observe(getViewLifecycleOwner(), this::updateFilterSelection);
 
         getParentFragmentManager().setFragmentResultListener(
                 ExposureSettingFragment.RESULT_KEY_AUTO_CALCULATE,
@@ -153,6 +160,65 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         viewModel.loadMonthIfNeeded();
     }
 
+    private void updateFilterSelection(@Nullable ExposureOverviewViewModel.Filter active) {
+        if (binding == null) return;
+        ExposureOverviewViewModel.Filter selected =
+                active != null ? active : ExposureOverviewViewModel.Filter.ALL;
+
+        int selectedBg = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSecondaryContainer, 0xFFCDE8E1);
+        int selectedFg = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSecondaryContainer, 0xFF00201C);
+        int unselectedCountColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
+        int unselectedLabelColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF3F484A);
+
+        applyTabStyle(
+                binding.tabFilterAll,
+                binding.tvFilterAllCount,
+                binding.tvFilterAllLabel,
+                selected == ExposureOverviewViewModel.Filter.ALL,
+                selectedBg,
+                selectedFg,
+                unselectedCountColor,
+                unselectedLabelColor);
+
+        applyTabStyle(
+                binding.tabFilterCalculated,
+                binding.tvFilterCalculatedCount,
+                binding.tvFilterCalculatedLabel,
+                selected == ExposureOverviewViewModel.Filter.CALCULATED,
+                selectedBg,
+                selectedFg,
+                unselectedCountColor,
+                unselectedLabelColor);
+
+        applyTabStyle(
+                binding.tabFilterMissing,
+                binding.tvFilterMissingCount,
+                binding.tvFilterMissingLabel,
+                selected == ExposureOverviewViewModel.Filter.MISSING,
+                selectedBg,
+                selectedFg,
+                unselectedCountColor,
+                unselectedLabelColor);
+    }
+
+    private static void applyTabStyle(
+            LinearLayout tab,
+            TextView countTv,
+            TextView labelTv,
+            boolean isSelected,
+            int selectedBg,
+            int selectedFg,
+            int unselectedCountColor,
+            int unselectedLabelColor) {
+        tab.setBackgroundColor(isSelected ? selectedBg : Color.TRANSPARENT);
+        countTv.setTextColor(isSelected ? selectedFg : unselectedCountColor);
+        labelTv.setTextColor(isSelected ? selectedFg : unselectedLabelColor);
+    }
+
     private void updateSummaryHeader(List<ExposureOverviewViewModel.DaySummary> all) {
         if (all == null) return;
         int calculated = 0;
@@ -169,9 +235,9 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         }
         binding.tvMonthSummary.setText(calculated + " of " + all.size() + " trajectory days calculated"
                 + (loading > 0 ? " · checking " + loading + "…" : ""));
-        binding.btnFilterAll.setText("All (" + all.size() + ")");
-        binding.btnFilterCalculated.setText("Calculated (" + calculated + ")");
-        binding.btnFilterMissing.setText("Missing (" + missing + ")");
+        binding.tvFilterAllCount.setText(String.valueOf(all.size()));
+        binding.tvFilterCalculatedCount.setText(String.valueOf(calculated));
+        binding.tvFilterMissingCount.setText(String.valueOf(missing));
     }
 
     @Override

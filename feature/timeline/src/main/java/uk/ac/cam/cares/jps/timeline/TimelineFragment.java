@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,7 +28,6 @@ import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.navigation.fragment.NavHostFragment;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
@@ -51,24 +51,15 @@ import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.ui.manager.BottomSheetManager;
 import uk.ac.cam.cares.jps.timeline.ui.manager.DatasetLayerManager;
 import uk.ac.cam.cares.jps.timeline.ui.manager.TrajectoryManager;
+import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.timelinemap.databinding.FragmentTimelineBinding;
+import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.ui.impl.tooltip.TooltipSequence;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
+import uk.ac.cam.cares.jps.ui.impl.viewmodel.TimelineDateNavigationViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.TooltipTriggerViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.UserAccountViewModel;
-
-import android.net.Uri;
-import androidx.core.view.GravityCompat;
-import androidx.navigation.NavDeepLinkRequest;
-import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
-import uk.ac.cam.cares.jps.ui.impl.viewmodel.TimelineDateNavigationViewModel;
-
-import android.util.TypedValue;
-
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 @AndroidEntryPoint
 public class TimelineFragment extends Fragment {
@@ -361,53 +352,11 @@ public class TimelineFragment extends Fragment {
     }
 
     private void setupMenu() {
-        binding.mapTopAppbar.setNavigationOnClickListener(view ->
-                binding.timelineDrawerLayout.openDrawer(GravityCompat.START));
-
-        binding.timelineNavView.setCheckedItem(R.id.nav_timeline_map);
-        binding.timelineNavView.setNavigationItemSelectedListener(item -> {
-            binding.timelineDrawerLayout.closeDrawer(GravityCompat.START);
-            int id = item.getItemId();
-            if (id == R.id.nav_timeline_map) {
-                return true;
+        binding.mapTopAppbar.setNavigationOnClickListener(view -> {
+            if (getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openNavigationDrawer();
             }
-            if (id == R.id.nav_calculated_exposures) {
-                Uri uri = Uri.parse(getString(uk.ac.cam.cares.jps.utils.R.string.exposure_overview_link));
-                NavDeepLinkRequest request = NavDeepLinkRequest.Builder.fromUri(uri).build();
-                NavHostFragment.findNavController(this).navigate(request);
-                return true;
-            }
-            if (id == R.id.nav_compare_trips) {
-                Uri uri = Uri.parse(getString(uk.ac.cam.cares.jps.utils.R.string.compare_trips_link));
-                NavDeepLinkRequest request = NavDeepLinkRequest.Builder.fromUri(uri).build();
-                NavHostFragment.findNavController(this).navigate(request);
-                return true;
-            }
-            if (id == R.id.nav_weekly_trends) {
-                Uri uri = Uri.parse(getString(uk.ac.cam.cares.jps.utils.R.string.weekly_trends_link));
-                NavDeepLinkRequest request = NavDeepLinkRequest.Builder.fromUri(uri).build();
-                NavHostFragment.findNavController(this).navigate(request);
-                return true;
-            }
-            return false;
         });
-
-        final int navInitLeft = binding.timelineNavView.getPaddingLeft();
-        final int navInitTop = binding.timelineNavView.getPaddingTop();
-        final int navInitRight = binding.timelineNavView.getPaddingRight();
-        final int navInitBottom = binding.timelineNavView.getPaddingBottom();
-
-        ViewCompat.setOnApplyWindowInsetsListener(binding.timelineNavView, (v, insets) -> {
-            Insets bars = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(
-                    navInitLeft + bars.left,
-                    navInitTop + bars.top,
-                    navInitRight + bars.right,
-                    navInitBottom + bars.bottom);
-            return insets; // keep insets flowing to map_top_appbar
-        });
-        ViewCompat.requestApplyInsets(binding.timelineNavView);
 
         binding.mapTopAppbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.user_menu_item) {
@@ -418,22 +367,14 @@ public class TimelineFragment extends Fragment {
         });
     }
 
-    @Override
-    public void onResume() {
-        super.onResume();
-        if (binding != null) {
-            binding.timelineNavView.setCheckedItem(R.id.nav_timeline_map);
-        }
-    }
-
     private void setupBackPress() {
         requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), new OnBackPressedCallback(true) {
             private boolean doubleBackOnce;
 
             @Override
             public void handleOnBackPressed() {
-                if (binding != null && binding.timelineDrawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    binding.timelineDrawerLayout.closeDrawer(GravityCompat.START);
+                if (getActivity() instanceof AppDrawerHost
+                        && ((AppDrawerHost) getActivity()).closeNavigationDrawerIfOpen()) {
                     return;
                 }
                 if (doubleBackOnce) {

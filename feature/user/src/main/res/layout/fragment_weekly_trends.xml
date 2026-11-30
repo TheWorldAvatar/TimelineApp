@@ -18,7 +18,7 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="?attr/colorSurface"
-            app:navigationIcon="@drawable/ic_back_arrow"
+            app:navigationIcon="@drawable/ic_menu_24"
             app:navigationIconTint="?attr/colorOnSurface"
             app:title="Weekly Trends"
             app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
@@ -353,7 +353,7 @@
                             <LinearLayout
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="3dp"
+                                android:layout_marginTop="2dp"
                                 android:orientation="horizontal">
 
                                 <TextView
@@ -361,7 +361,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFeatureSettings="tnum"
-                                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -370,7 +370,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="8dp"
                                     android:fontFeatureSettings="tnum"
-                                    android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                                    android:textAppearance="@style/TextAppearance.Material3.LabelMedium"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
                         </LinearLayout>

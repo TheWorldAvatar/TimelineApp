@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.BottomSheetTrendsConfigBinding;
 import uk.ac.cam.cares.jps.user.databinding.FragmentWeeklyTrendsBinding;
@@ -80,8 +81,11 @@ public class WeeklyTrendsFragment extends Fragment {
         });
         ViewCompat.requestApplyInsets(binding.getRoot());
 
-        binding.trendsTopAppbar.setNavigationOnClickListener(v ->
-                requireActivity().getOnBackPressedDispatcher().onBackPressed());
+        binding.trendsTopAppbar.setNavigationOnClickListener(v -> {
+            if (getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openNavigationDrawer();
+            }
+        });
         binding.btnRefreshTrends.setOnClickListener(v -> viewModel.refresh());
         binding.cardMetricBufferTrigger.setOnClickListener(v -> showMetricBufferBottomSheet());
 
