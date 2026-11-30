@@ -157,14 +157,18 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         if (all == null) return;
         int calculated = 0;
         int missing = 0;
+        int loading = 0;
         for (ExposureOverviewViewModel.DaySummary d : all) {
             if (d.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {
                 calculated++;
+            } else if (d.status == ExposureOverviewViewModel.DayStatus.LOADING) {
+                loading++;   // still being checked: neither calculated nor missing yet
             } else {
                 missing++;
             }
         }
-        binding.tvMonthSummary.setText(calculated + " of " + all.size() + " trajectory days calculated");
+        binding.tvMonthSummary.setText(calculated + " of " + all.size() + " trajectory days calculated"
+                + (loading > 0 ? " · checking " + loading + "…" : ""));
         binding.btnFilterAll.setText("All (" + all.size() + ")");
         binding.btnFilterCalculated.setText("Calculated (" + calculated + ")");
         binding.btnFilterMissing.setText("Missing (" + missing + ")");

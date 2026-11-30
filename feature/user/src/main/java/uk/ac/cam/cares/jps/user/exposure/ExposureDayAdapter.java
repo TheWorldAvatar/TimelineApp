@@ -80,20 +80,35 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
             b.tvDate.setText(day.date.format(DATE_FORMAT));
 
             if (day.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {
-                b.tvStatus.setText("Calculated");
+                b.tvStatus.setText(day.partial ? "Calculated (partial)" : "Calculated");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorPrimary));
             } else if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
                 b.tvStatus.setText("Running");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorTertiary));
+            } else if (day.status == ExposureOverviewViewModel.DayStatus.LOADING) {
+                b.tvStatus.setText("Checking…");
+                b.tvStatus.setTextColor(MaterialColors.getColor(
+                        b.tvStatus, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            } else if (day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
+                // the request failed or the reply was unreadable: we do not actually know the answer
+                b.tvStatus.setText("Couldn't load");
+                b.tvStatus.setTextColor(MaterialColors.getColor(
+                        b.tvStatus, com.google.android.material.R.attr.colorError));
             } else {
                 b.tvStatus.setText("Not calculated");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorOnSurfaceVariant));
             }
 
-            if (day.configs.isEmpty()) {
+            if (day.configs.isEmpty() && day.status == ExposureOverviewViewModel.DayStatus.LOADING) {
+                b.tvSummaryDatasets.setText("Checking for calculated exposures…");
+                b.tvSummaryBuffers.setVisibility(View.GONE);
+            } else if (day.configs.isEmpty() && day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
+                b.tvSummaryDatasets.setText("Could not reach the server for this day · tap the refresh icon to retry");
+                b.tvSummaryBuffers.setVisibility(View.GONE);
+            } else if (day.configs.isEmpty()) {
                 b.tvSummaryDatasets.setText("Trajectory recorded · No exposures calculated");
                 b.tvSummaryBuffers.setVisibility(View.GONE);
             } else {
@@ -106,7 +121,8 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
                     buffers.addAll(cfg.buffers);
                 }
                 b.tvSummaryDatasets.setText(
-                        day.tripOrStayCount + " segments · " + String.join(", ", datasets));
+                        day.tripOrStayCount + " segments · " + String.join(", ", datasets)
+                                + (day.partial ? " · some time windows could not be loaded" : ""));
                 b.tvSummaryBuffers.setVisibility(View.VISIBLE);
                 b.tvSummaryBuffers.setText(
                         String.join(" · ", types) + " · " + String.join(", ", buffers));
@@ -134,7 +150,8 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
 
             b.btnViewOnMap.setOnClickListener(v -> listener.onViewOnMap(day.date));
 
-            b.btnCalculate.setEnabled(day.status != ExposureOverviewViewModel.DayStatus.RUNNING);
+            b.btnCalculate.setEnabled(day.status != ExposureOverviewViewModel.DayStatus.RUNNING
+                    && day.status != ExposureOverviewViewModel.DayStatus.LOADING);
             if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
                 b.btnCalculate.setText("Running…");
             } else if (day.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {

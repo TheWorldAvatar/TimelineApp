@@ -132,7 +132,8 @@ public class LoginRepository {
         loginSource.getAccessToken(new RepositoryCallback<String>() {
             @Override
             public void onSuccess(String token) {
-                LOGGER.info("Fetched access token: " + token);
+                // do not log the token itself: it is a live bearer credential, and logcat can be read from the device
+                LOGGER.info("Fetched access token");
                 callback.onSuccess(token);
             }
 

@@ -216,7 +216,7 @@
                                 <TextView
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:text="Advanced Options"
+                                    android:text="Developer Options"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13.5sp"
                                     android:textStyle="bold" />

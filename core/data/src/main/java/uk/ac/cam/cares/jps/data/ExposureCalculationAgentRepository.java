@@ -53,14 +53,14 @@ public class ExposureCalculationAgentRepository {
                                         String distance = (distancePref == null || distancePref.isEmpty()) ? DEFAULT_DISTANCE : distancePref;
 
                                         networkSource.triggerCalculation(accessToken, rdfType, distance, datasetIri, lowerbound, upperbound,
-                                                queuedResponse -> awaitJob(accessToken, queuedResponse, lowerbound, upperbound, callback),
+                                                queuedResponse -> awaitJob(queuedResponse, lowerbound, upperbound, callback),
                                                 error -> callback.onFailure(new Exception("Failed to trigger exposure calculation", error)));
                                     }
 
                                     @Override
                                     public void onFailure(Throwable error) {
                                         networkSource.triggerCalculation(accessToken, rdfType, DEFAULT_DISTANCE, datasetIri, lowerbound, upperbound,
-                                                queuedResponse -> awaitJob(accessToken, queuedResponse, lowerbound, upperbound, callback),
+                                                queuedResponse -> awaitJob(queuedResponse, lowerbound, upperbound, callback),
                                                 e -> callback.onFailure(new Exception("Failed to trigger exposure calculation", e)));
                                     }
                                 });
@@ -88,13 +88,26 @@ public class ExposureCalculationAgentRepository {
     }
 
     /** The agent answers 202 once the job is queued; report success only after the job has finished. */
-    private void awaitJob(String accessToken, String queuedResponse,
+    private void awaitJob(String queuedResponse,
                           Long lowerbound, Long upperbound,
                           RepositoryCallback<String> callback) {
         JobPoller.awaitCompletion(queuedResponse,
-                fetchCallback -> networkSource.getActiveJobs(accessToken,
-                        fetchCallback::onSuccess,
-                        e -> fetchCallback.onFailure(e)),
+                // A fresh token for EVERY poll (see TripAgentRepository): the token captured when the job was
+                // queued can expire while a long calculation is still running, turning every later poll into a
+                // 401 and ending the wait early. getAccessToken only refreshes when the token is near expiry.
+                fetchCallback -> loginRepository.getAccessToken(new RepositoryCallback<>() {
+                    @Override
+                    public void onSuccess(String freshToken) {
+                        networkSource.getActiveJobs(freshToken,
+                                fetchCallback::onSuccess,
+                                e -> fetchCallback.onFailure(e));
+                    }
+
+                    @Override
+                    public void onFailure(Throwable error) {
+                        fetchCallback.onFailure(error);
+                    }
+                }),
                 new RepositoryCallback<>() {
                     @Override
                     public void onSuccess(Void unused) {
@@ -116,7 +129,7 @@ public class ExposureCalculationAgentRepository {
                 : LocalDate.now(zone);
         LocalDate endDate = (upperbound != null && upperbound > 0)
                 ? Instant.ofEpochMilli(Math.max(lowerbound != null ? lowerbound : upperbound, upperbound - 1))
-                        .atZone(zone).toLocalDate()
+                .atZone(zone).toLocalDate()
                 : startDate;
 
         SharedPreferences overviewPrefs = context.getSharedPreferences("exposure_overview_cache", Context.MODE_PRIVATE);
