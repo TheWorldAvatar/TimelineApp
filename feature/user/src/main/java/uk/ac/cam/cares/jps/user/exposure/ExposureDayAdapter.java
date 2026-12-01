@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.user.exposure;
 
 import android.content.Context;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,7 +17,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -26,8 +26,8 @@ import uk.ac.cam.cares.jps.user.databinding.ItemExposureDayBinding;
 public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.DayViewHolder> {
 
     public interface Listener {
-        void onViewOnMap(LocalDate date);
-        void onCalculate(LocalDate date);
+        void onSelectCalculation(LocalDate date);
+        void onCompareTrips(LocalDate date);
     }
 
     private static final DateTimeFormatter DATE_FORMAT =
@@ -80,11 +80,12 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
             b.tvDate.setText(day.date.format(DATE_FORMAT));
 
             if (day.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {
-                b.tvStatus.setText(day.partial ? "Calculated (partial)" : "Calculated");
+                int count = day.configs.size();
+                b.tvStatus.setText(count + (count == 1 ? " calculation" : " calculations"));
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorPrimary));
             } else if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
-                b.tvStatus.setText("Running");
+                b.tvStatus.setText("Running…");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorTertiary));
             } else if (day.status == ExposureOverviewViewModel.DayStatus.LOADING) {
@@ -92,40 +93,13 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorOnSurfaceVariant));
             } else if (day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
-                // the request failed or the reply was unreadable: we do not actually know the answer
                 b.tvStatus.setText("Couldn't load");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorError));
             } else {
-                b.tvStatus.setText("Not calculated");
+                b.tvStatus.setText("0 calculations");
                 b.tvStatus.setTextColor(MaterialColors.getColor(
                         b.tvStatus, com.google.android.material.R.attr.colorOnSurfaceVariant));
-            }
-
-            if (day.configs.isEmpty() && day.status == ExposureOverviewViewModel.DayStatus.LOADING) {
-                b.tvSummaryDatasets.setText("Checking for calculated exposures…");
-                b.tvSummaryBuffers.setVisibility(View.GONE);
-            } else if (day.configs.isEmpty() && day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
-                b.tvSummaryDatasets.setText("Could not reach the server for this day · tap the refresh icon to retry");
-                b.tvSummaryBuffers.setVisibility(View.GONE);
-            } else if (day.configs.isEmpty()) {
-                b.tvSummaryDatasets.setText("Trajectory recorded · No exposures calculated");
-                b.tvSummaryBuffers.setVisibility(View.GONE);
-            } else {
-                Set<String> datasets = new LinkedHashSet<>();
-                Set<String> types = new LinkedHashSet<>();
-                Set<String> buffers = new LinkedHashSet<>();
-                for (ExposureOverviewViewModel.ConfigSummary cfg : day.configs) {
-                    datasets.add(cfg.dataset);
-                    types.add(cfg.calcType);
-                    buffers.addAll(cfg.buffers);
-                }
-                b.tvSummaryDatasets.setText(
-                        day.tripOrStayCount + " segments · " + String.join(", ", datasets)
-                                + (day.partial ? " · some time windows could not be loaded" : ""));
-                b.tvSummaryBuffers.setVisibility(View.VISIBLE);
-                b.tvSummaryBuffers.setText(
-                        String.join(" · ", types) + " · " + String.join(", ", buffers));
             }
 
             boolean expanded = expandedDates.contains(day.date);
@@ -145,72 +119,76 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
             });
 
             if (expanded) {
-                populateBreakdown(ctx, day);
-            }
+                populateCalculationTypes(ctx, day);
 
-            b.btnViewOnMap.setOnClickListener(v -> listener.onViewOnMap(day.date));
+                boolean busy = day.status == ExposureOverviewViewModel.DayStatus.RUNNING
+                        || day.status == ExposureOverviewViewModel.DayStatus.LOADING;
+                b.btnSelectCalculation.setEnabled(!busy);
+                if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
+                    b.btnSelectCalculation.setText("Running…");
+                } else if (day.configs.isEmpty()) {
+                    b.btnSelectCalculation.setText("Choose & Calculate");
+                } else {
+                    b.btnSelectCalculation.setText("Select Calculation");
+                }
 
-            b.btnCalculate.setEnabled(day.status != ExposureOverviewViewModel.DayStatus.RUNNING
-                    && day.status != ExposureOverviewViewModel.DayStatus.LOADING);
-            if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
-                b.btnCalculate.setText("Running…");
-            } else if (day.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {
-                b.btnCalculate.setText("Recalculate");
-            } else {
-                b.btnCalculate.setText("Calculate");
+                b.btnSelectCalculation.setOnClickListener(v -> listener.onSelectCalculation(day.date));
+                b.btnCompareTrips.setOnClickListener(v -> listener.onCompareTrips(day.date));
             }
-            b.btnCalculate.setOnClickListener(v -> listener.onCalculate(day.date));
         }
 
-        private void populateBreakdown(Context ctx, ExposureOverviewViewModel.DaySummary day) {
-            b.breakdownRows.removeAllViews();
+        private void populateCalculationTypes(Context ctx, ExposureOverviewViewModel.DaySummary day) {
+            b.calculationTypesContainer.removeAllViews();
+
             if (day.configs.isEmpty()) {
-                b.breakdownHeader.setVisibility(View.GONE);
+                b.calculationTypesContainer.setVisibility(View.GONE);
                 b.tvMissingHint.setVisibility(View.VISIBLE);
+                if (day.status == ExposureOverviewViewModel.DayStatus.LOADING) {
+                    b.tvMissingHint.setText("Checking calculations on first recorded segment…");
+                } else if (day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
+                    b.tvMissingHint.setText("Could not reach the server for this day · tap refresh to retry.");
+                } else if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
+                    b.tvMissingHint.setText("Running selected exposure calculations…");
+                } else {
+                    b.tvMissingHint.setText("Trajectory recorded · No calculations done on this day yet.");
+                }
                 return;
             }
-            b.breakdownHeader.setVisibility(View.VISIBLE);
+
             b.tvMissingHint.setVisibility(View.GONE);
+            b.calculationTypesContainer.setVisibility(View.VISIBLE);
 
-            int primaryColor = MaterialColors.getColor(
-                    b.breakdownRows, com.google.android.material.R.attr.colorOnSurface);
-            int secondaryColor = MaterialColors.getColor(
-                    b.breakdownRows, com.google.android.material.R.attr.colorOnSurfaceVariant);
-
+            int primaryText = MaterialColors.getColor(
+                    b.calculationTypesContainer, com.google.android.material.R.attr.colorOnSurface);
+            int accentText = MaterialColors.getColor(
+                    b.calculationTypesContainer, com.google.android.material.R.attr.colorPrimary);
             float density = ctx.getResources().getDisplayMetrics().density;
-            int padV = Math.round(6 * density);
+            int padV = Math.round(4 * density);
 
             for (ExposureOverviewViewModel.ConfigSummary cfg : day.configs) {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(0, padV, 0, padV);
 
-                TextView col1 = new TextView(ctx);
-                col1.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 5f));
-                col1.setText(cfg.dataset + "\n" + cfg.calcType);
-                col1.setTextSize(12f);
-                col1.setTextColor(primaryColor);
+                TextView datasetTv = new TextView(ctx);
+                datasetTv.setLayoutParams(new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                datasetTv.setText(cfg.dataset);
+                datasetTv.setTextSize(13f);
+                datasetTv.setTextColor(primaryText);
 
-                TextView col2 = new TextView(ctx);
-                col2.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 4f));
-                col2.setText(String.join(", ", cfg.buffers));
-                col2.setTextSize(12f);
-                col2.setTextColor(secondaryColor);
+                TextView typeTv = new TextView(ctx);
+                typeTv.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                String bufText = cfg.buffers.isEmpty() ? "" : " · " + String.join(", ", cfg.buffers);
+                typeTv.setText(cfg.calcType + bufText);
+                typeTv.setTextSize(12f);
+                typeTv.setTextColor(accentText);
 
-                TextView col3 = new TextView(ctx);
-                col3.setLayoutParams(new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f));
-                col3.setGravity(android.view.Gravity.END);
-                col3.setText(String.valueOf(cfg.segmentCount));
-                col3.setTextSize(12f);
-                col3.setTextColor(primaryColor);
-
-                row.addView(col1);
-                row.addView(col2);
-                row.addView(col3);
-                b.breakdownRows.addView(row);
+                row.addView(datasetTv);
+                row.addView(typeTv);
+                b.calculationTypesContainer.addView(row);
             }
         }
     }

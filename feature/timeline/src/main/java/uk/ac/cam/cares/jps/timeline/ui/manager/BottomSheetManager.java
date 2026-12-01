@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Locale;
 
 import uk.ac.cam.cares.jps.login.AccountException;
 import uk.ac.cam.cares.jps.sensor.source.state.SensorCollectionStateException;
@@ -290,7 +291,7 @@ public class BottomSheetManager {
             List<Session> uniqueSessions = trajectoryByDate.getSessions();
             if (trajectoryByDate.getDate().equals(normalBottomSheetViewModel.selectedDate.getValue())) {
                 normalBottomSheet.updateSummaryView(activityItemSummaryList);
-                normalBottomSheet.updateSessionsList(uniqueSessions, null);
+                normalBottomSheet.updateSessionsList(uniqueSessions, trajectoryViewModel.clickedSegment.getValue());
                 bottomSheetContainer.post(this::updateSessionsBottomPadding);
             }
         });
@@ -344,7 +345,10 @@ public class BottomSheetManager {
         try {
             JSONObject group = findMatchingGroup(new JSONArray(json), segment);
             if (group != null) {
-                tripDetailIdTv.setText(formatTripKey(group.getString("key")));
+                String activityLabel = formatActivityLabel(segment);
+                tripDetailIdTv.setText(activityLabel != null
+                        ? activityLabel
+                        : formatTripKey(group.getString("key")));
                 buildResultPages(group.getJSONObject("results"));
                 return true;
             }
@@ -549,13 +553,41 @@ public class BottomSheetManager {
             }
             exposureFeatureInfoViewModel.getTimelineResults(clickedSegment.getStartTime(), clickedSegment.getEndTime());
         } else {
+            pendingSegment = null;
+            refreshing = false;
+            exposureFeatureInfoViewModel.cancelPendingRequests();
             tripDetailBubble.setVisibility(View.GONE);
         }
     }
 
     private String fallbackSegmentTitle(TrajectorySegment segment) {
         if (segment == null) return "";
-        return segment.getTrip() == 0 ? "Stay" : "Trip " + segment.getTrip();
+        String activityLabel = formatActivityLabel(segment);
+        if (activityLabel != null) return activityLabel;
+        return segment.getTrip() == 0 ? "Dwell" : "Trip " + segment.getTrip();
+    }
+
+    private String formatActivityLabel(TrajectorySegment segment) {
+        if (segment == null || segment.getActivityType() == null) return null;
+        switch (segment.getActivityType().trim().toLowerCase(Locale.ROOT)) {
+            case "walking":
+                return "Walking";
+            case "vehicle":
+                return "Vehicle";
+            case "bike":
+                return "Cycling";
+            case "still":
+                return "Dwell";
+            case "lost_signal":
+                return "Lost signal";
+            case "":
+            case "unknown":
+            case "null":
+                return null;
+            default:
+                String clean = segment.getActivityType().replace('_', ' ').trim();
+                return Character.toUpperCase(clean.charAt(0)) + clean.substring(1);
+        }
     }
 
     private String formatTimeRange(long startMs, long endMs) {
@@ -676,7 +708,7 @@ public class BottomSheetManager {
 
     private String formatTripKey(String key) {
         if (key == null || key.isEmpty()) return key;
-        if (key.startsWith("stay")) return "Stay";
+        if (key.startsWith("stay")) return "Dwell";
         String withSpace = key.replace("-", " ");
         return Character.toUpperCase(withSpace.charAt(0)) + withSpace.substring(1);
     }

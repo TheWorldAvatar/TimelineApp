@@ -23,7 +23,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -34,6 +33,10 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
 
 import javax.inject.Inject;
 
@@ -42,6 +45,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext;
 import uk.ac.cam.cares.jps.data.DatesWithTrajectoryRepository;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
 import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
+import uk.ac.cam.cares.jps.data.TrajectoryRepository;
 import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.model.YearMonthCompositeKey;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
@@ -49,81 +53,45 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 @HiltViewModel
 public class ExposureOverviewViewModel extends ViewModel {
 
-    /**
-     * CALCULATED   - the server returned exposure results for this day.
-     * RUNNING      - a calculation started from this screen is in progress.
-     * MISSING      - the server answered, and there really are no results for this day.
-     * UNAVAILABLE  - we could not find out (request failed / timed out / unreadable reply). This used to be
-     *                shown as MISSING, which made network problems look like "not calculated".
-     */
     public enum DayStatus { CALCULATED, RUNNING, MISSING, UNAVAILABLE, LOADING }
-    // LOADING: the request for this day has not finished yet (rows are shown straight away and fill in one by one)
+
     public enum Filter { ALL, CALCULATED, MISSING }
 
     public static final class ConfigSummary {
         public final String dataset;
         public final String calcType;
         public final List<String> buffers;
-        public final int segmentCount;
 
-        ConfigSummary(String dataset, String calcType, List<String> buffers, int segmentCount) {
+        public ConfigSummary(String dataset, String calcType, List<String> buffers) {
             this.dataset = dataset;
             this.calcType = calcType;
             this.buffers = buffers;
-            this.segmentCount = segmentCount;
         }
     }
 
     public static final class DaySummary {
         public final LocalDate date;
         public final DayStatus status;
-        public final int tripOrStayCount;
         public final List<ConfigSummary> configs;
-        /** True when only some time windows of the day could be loaded (never cached, so it is retried). */
-        public final boolean partial;
 
-        DaySummary(LocalDate date, DayStatus status, int tripOrStayCount, List<ConfigSummary> configs) {
-            this(date, status, tripOrStayCount, configs, false);
-        }
-
-        DaySummary(LocalDate date, DayStatus status, int tripOrStayCount, List<ConfigSummary> configs,
-                   boolean partial) {
+        DaySummary(LocalDate date, DayStatus status, List<ConfigSummary> configs) {
             this.date = date;
             this.status = status;
-            this.tripOrStayCount = tripOrStayCount;
             this.configs = configs;
-            this.partial = partial;
         }
     }
 
     private static final String TAG = "ExposureOverviewVM";
-
-    /** Bump this to throw away every cached day (e.g. after changing how replies are parsed). */
-    private static final int CACHE_VERSION = 2;
-    /**
-     * Results only change in two ways: (1) the server calculates today automatically, (2) the user runs a
-     * calculation from this screen (which deletes that day's cache entry itself). So a day is "final" once it was
-     * fetched AFTER that day ended (plus this grace period for late automatic runs just after midnight), and a
-     * final day is never requested again until the user taps refresh or recalculates it. A day fetched while it
-     * was still current (today) is not final and is re-checked on the next open.
-     */
+    private static final int CACHE_VERSION = 3;
     private static final long FINALISATION_GRACE_MS = 3L * 60 * 60 * 1000;
-
     private static final String CACHE_PREFS_NAME = "exposure_overview_cache";
     private static final String COMPARE_CACHE_PREFS_NAME = "compare_trips_cache";
     private static final String KEY_LAST_CALC_MS = "__last_calc_ms";
-    // The agent answers a whole-day request with many SPARQL queries against the stack, and when those fail
-    // the agent returns HTTP 500. Several days at once made that worse, so days are requested one at a time.
+
     private static final int MAX_CONCURRENT_DAY_REQUESTS = 1;
-    // The agent's /timeline endpoint does the same heavy work for ANY time range (it walks every point the user
-    // has ever recorded), so splitting a failed day into smaller windows did not make it cheaper: it multiplied
-    // the load by up to 5. A failed day is now retried as ONE request, once, after a pause.
     private static final int MAX_ATTEMPTS_PER_DAY = 2;
-    /** Pause before the retry (multiplied by the attempt number), so a struggling server gets time to recover. */
     private static final long RETRY_BACKOFF_MS = 8_000L;
-    /** Pause between two consecutive day requests while loading a month, so requests never arrive back to back. */
     private static final long GAP_BETWEEN_DAYS_MS = 1_500L;
-    /** Stop loading the rest of the month after this many days in a row failed completely (server is down). */
     private static final int MAX_CONSECUTIVE_FAILED_DAYS = 2;
 
     private static final Pattern STRICT_DISTANCE_KEY =
@@ -132,17 +100,15 @@ public class ExposureOverviewViewModel extends ViewModel {
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)\\s*$", Pattern.CASE_INSENSITIVE);
 
     private final DatesWithTrajectoryRepository datesRepository;
+    private final TrajectoryRepository trajectoryRepository;
     private final ExposureFeatureInfoRepository exposureInfoRepository;
     private final TripAgentRepository tripAgentRepository;
     private final ExposureCalculationAgentRepository exposureCalcRepository;
     private final SharedPreferences cachePrefs;
     private final SharedPreferences compareCachePrefs;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    /** Cached entries are tagged with the server they came from, so switching stacks never shows old results. */
     private final String host;
 
-    // _allDays.postValue() is asynchronous, so reading _allDays.getValue() right after posting can return the
-    // previous list and updates then overwrite each other. This is the always-current copy used for updates.
     private final Object daysLock = new Object();
     private List<DaySummary> latestDays = new ArrayList<>();
 
@@ -172,11 +138,13 @@ public class ExposureOverviewViewModel extends ViewModel {
     @Inject
     public ExposureOverviewViewModel(
             DatesWithTrajectoryRepository datesRepository,
+            TrajectoryRepository trajectoryRepository,
             ExposureFeatureInfoRepository exposureInfoRepository,
             TripAgentRepository tripAgentRepository,
             ExposureCalculationAgentRepository exposureCalcRepository,
             @ApplicationContext Context context) {
         this.datesRepository = datesRepository;
+        this.trajectoryRepository = trajectoryRepository;
         this.exposureInfoRepository = exposureInfoRepository;
         this.tripAgentRepository = tripAgentRepository;
         this.exposureCalcRepository = exposureCalcRepository;
@@ -243,10 +211,6 @@ public class ExposureOverviewViewModel extends ViewModel {
         ZoneId zone = ZoneId.systemDefault();
         long lowerbound = date.atStartOfDay(zone).toInstant().toEpochMilli();
         long upperbound = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-        // NOTE: the generation is deliberately NOT captured here any more. Any loadMonth() while the calculation
-        // runs (month change, refresh icon, or onResume after another calculation finished) bumps loadGeneration,
-        // and a refresh using the old value is ignored, which left the row showing "Running" after the run had
-        // finished. The refresh below therefore reads loadGeneration when the run actually ends.
 
         tripAgentRepository.runTripAgent(lowerbound, upperbound, new RepositoryCallback<>() {
             @Override
@@ -260,7 +224,6 @@ public class ExposureOverviewViewModel extends ViewModel {
                                 .remove(date.toString())
                                 .putLong(KEY_LAST_CALC_MS, System.currentTimeMillis())
                                 .apply();
-                        // Allow KG/feature-info endpoint to settle before querying updated results
                         mainHandler.postDelayed(() ->
                                 refreshSingleDay(date, loadGeneration, previousSignature, true), 1500L);
                     }
@@ -314,7 +277,6 @@ public class ExposureOverviewViewModel extends ViewModel {
 
     private void fetchMonthDays(YearMonth month, boolean forceRefresh, int generation) {
         if (generation != loadGeneration) return;
-
         List<LocalDate> daysWithData = getSortedDatesInMonth(month);
         if (daysWithData.isEmpty()) {
             setAllDays(new ArrayList<>());
@@ -333,24 +295,19 @@ public class ExposureOverviewViewModel extends ViewModel {
                 dayMap.put(day, new DaySummary(
                         day,
                         DayStatus.RUNNING,
-                        existing != null ? existing.tripOrStayCount : 0,
                         existing != null ? existing.configs : new ArrayList<>()));
                 continue;
             }
-
-            // readCachedDay only returns a day that is final (see FINALISATION_GRACE_MS), so today, and a
-            // yesterday that has not been re-checked since midnight, are fetched; every older day comes from cache
             DaySummary cached = readCachedDay(day);
             if (!forceRefresh && cached != null) {
                 dayMap.put(day, cached);
                 cachedHits++;
             } else {
                 toFetch.add(day);
-                // show something straight away: an out-of-date result if we have one, otherwise "checking"
                 DaySummary stale = readCachedDay(day, true);
                 dayMap.put(day, stale != null
                         ? stale
-                        : new DaySummary(day, DayStatus.LOADING, 0, new ArrayList<>()));
+                        : new DaySummary(day, DayStatus.LOADING, new ArrayList<>()));
             }
         }
 
@@ -359,8 +316,6 @@ public class ExposureOverviewViewModel extends ViewModel {
             return;
         }
 
-        // the list appears immediately and each day fills in as soon as its request finishes,
-        // instead of the screen staying blank until the whole month has been fetched
         publishSnapshot(dayMap, generation);
 
         MonthLoad load = new MonthLoad(generation, forceRefresh, toFetch, dayMap, cachedHits);
@@ -370,7 +325,6 @@ public class ExposureOverviewViewModel extends ViewModel {
         }
     }
 
-    /** One run of "fetch every uncached day of the month", worked through one day at a time. */
     private final class MonthLoad {
         private final int generation;
         private final boolean forceRefresh;
@@ -404,27 +358,25 @@ public class ExposureOverviewViewModel extends ViewModel {
             if (day == null) return;
 
             if (skip) {
-                // the server has failed several days in a row: do not keep hammering it
                 DaySummary fallback = readCachedDay(day, true);
                 finishDay(day, fallback != null ? fallback
-                        : new DaySummary(day, DayStatus.UNAVAILABLE, 0, new ArrayList<>()), true);
+                        : new DaySummary(day, DayStatus.UNAVAILABLE, new ArrayList<>()), true);
                 return;
             }
 
-            fetchDayJson(day, generation, new DayJsonCallback() {
+            fetchFirstSegmentJson(day, generation, forceRefresh, new DayJsonCallback() {
                 @Override
-                public void onResult(@Nullable String json, boolean partial) {
-                    DaySummary parsed = parseDayResults(day, json, partial);
-                    writeCachedDay(parsed);   // only complete CALCULATED days are stored, see writeCachedDay
+                public void onResult(@Nullable String json) {
+                    DaySummary parsed = parseDayResults(day, json);
+                    writeCachedDay(parsed);
                     finishDay(day, parsed, parsed.status == DayStatus.UNAVAILABLE);
                 }
 
                 @Override
                 public void onFailure(Throwable error) {
-                    // keep an out-of-date calculated result if there is one, otherwise say we could not load it
                     DaySummary fallback = readCachedDay(day, true);
                     finishDay(day, fallback != null ? fallback
-                            : new DaySummary(day, DayStatus.UNAVAILABLE, 0, new ArrayList<>()), true);
+                            : new DaySummary(day, DayStatus.UNAVAILABLE, new ArrayList<>()), true);
                 }
             });
         }
@@ -449,6 +401,7 @@ public class ExposureOverviewViewModel extends ViewModel {
                 }
                 allDone = completed >= total;
             }
+
             if (allDone) {
                 if (failed > 0) {
                     _error.postValue(aborted
@@ -458,67 +411,151 @@ public class ExposureOverviewViewModel extends ViewModel {
                 publishDayMap(dayMap, generation, forceRefresh, cachedHits, total - failed);
             } else {
                 publishSnapshot(dayMap, generation);
-                // do not fire the next day's heavy request immediately; give the server a moment between days
                 mainHandler.postDelayed(this::next, GAP_BETWEEN_DAYS_MS);
             }
         }
     }
 
     private interface DayJsonCallback {
-        /** json is the agent's reply (possibly merged from several windows); partial = some windows failed. */
-        void onResult(@Nullable String json, boolean partial);
-
+        void onResult(@Nullable String json);
         void onFailure(Throwable error);
     }
 
     /**
-     * Fetches one day as a single request. If it fails, it is retried ONCE after a pause (RETRY_BACKOFF_MS).
-     * It is deliberately NOT split into smaller time windows any more: the agent does the same expensive
-     * per-point queries whatever the time range, so windows only added load to an already struggling server.
+     * Step 1: Fetch the day's trajectory segments and locate ONLY the first recorded segment
+     * (preferring the first moving/trip segment, falling back to the earliest segment overall).
+     * Step 2: Query exposure-feature-info-agent/timeline only for [segmentStart, segmentEnd]
+     * instead of the whole day.
      */
-    private void fetchDayJson(LocalDate day, int generation, DayJsonCallback callback) {
-        fetchDayJson(day, generation, 1, callback);
+    private void fetchFirstSegmentJson(LocalDate day, int generation, boolean bypassSegmentCache,
+                                       DayJsonCallback callback) {
+        ZoneId zone = ZoneId.systemDefault();
+        long dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli();
+        long dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
+
+        trajectoryRepository.getTrajectory(dayStart, dayEnd, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String trajectoryJson) {
+                if (generation != loadGeneration) return;
+                long[] bounds = extractFirstSegmentBounds(trajectoryJson);
+                if (bounds == null) {
+                    // Trajectory had no segments with timestamps
+                    callback.onResult(null);
+                    return;
+                }
+                long segStart = bounds[0];
+                long segEnd = bounds[1];
+
+                if (!bypassSegmentCache) {
+                    String cachedSegment = exposureInfoRepository.getCachedTimelineResults(segStart, segEnd);
+                    if (cachedSegment != null) {
+                        callback.onResult(cachedSegment);
+                        return;
+                    }
+                } else {
+                    exposureInfoRepository.invalidate(segStart, segEnd);
+                }
+
+                fetchSegmentWithRetry(day, segStart, segEnd, generation, 1, callback);
+            }
+
+            @Override
+            public void onFailure(Throwable throwable) {
+                if (generation != loadGeneration) return;
+                Log.w(TAG, "Failed to fetch trajectory segments for " + day, throwable);
+                callback.onFailure(throwable);
+            }
+        });
     }
 
-    private void fetchDayJson(LocalDate day, int generation, int attempt, DayJsonCallback callback) {
-        ZoneId zone = ZoneId.systemDefault();
-        long lb = day.atStartOfDay(zone).toInstant().toEpochMilli();
-        long ub = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-
-        exposureInfoRepository.getTimelineResults(lb, ub, new RepositoryCallback<>() {
+    private void fetchSegmentWithRetry(LocalDate day, long segStart, long segEnd,
+                                       int generation, int attempt, DayJsonCallback callback) {
+        exposureInfoRepository.getTimelineResults(segStart, segEnd, new RepositoryCallback<>() {
             @Override
             public void onSuccess(String result) {
                 if (generation != loadGeneration) return;
-                callback.onResult(result, false);
+                callback.onResult(result);
             }
 
             @Override
             public void onFailure(Throwable throwable) {
                 if (generation != loadGeneration) return;
                 if (attempt < MAX_ATTEMPTS_PER_DAY) {
-                    Log.w(TAG, "Request failed for " + day + " (attempt " + attempt + "), retrying once after "
+                    Log.w(TAG, "First-segment exposure request failed for " + day
+                            + " (attempt " + attempt + "), retrying after "
                             + (RETRY_BACKOFF_MS * attempt) + " ms", throwable);
                     mainHandler.postDelayed(() -> {
-                        if (generation != loadGeneration) return;   // user moved to another month meanwhile
-                        fetchDayJson(day, generation, attempt + 1, callback);
+                        if (generation != loadGeneration) return;
+                        fetchSegmentWithRetry(day, segStart, segEnd, generation, attempt + 1, callback);
                     }, RETRY_BACKOFF_MS * attempt);
                 } else {
-                    Log.w(TAG, "Request failed for " + day + " after " + attempt + " attempts", throwable);
+                    Log.w(TAG, "First-segment exposure request failed for " + day
+                            + " after " + attempt + " attempts", throwable);
                     callback.onFailure(throwable);
                 }
             }
         });
     }
 
+    /**
+     * Picks the earliest recorded segment of the day from TrajectoryRepository GeoJSON.
+     * Prefers the earliest trip segment (trip > 0 and activity != "still") so stay-only
+     * segments do not hide trip-based calculations, falling back to the earliest segment overall.
+     */
+    @Nullable
+    private static long[] extractFirstSegmentBounds(@Nullable String trajectoryJson) {
+        if (trajectoryJson == null || trajectoryJson.isBlank()) return null;
+        try {
+            JSONObject root = new JSONObject(trajectoryJson);
+            JSONArray features = root.optJSONArray("features");
+            if (features == null || features.length() == 0) return null;
+
+            long[] earliestTrip = null;
+            long[] earliestAny = null;
+
+            for (int i = 0; i < features.length(); i++) {
+                JSONObject feature = features.optJSONObject(i);
+                if (feature == null) continue;
+                JSONObject props = feature.optJSONObject("properties");
+                if (props == null) continue;
+
+                long start = normalizeEpochMs(props.optLong("start_time", 0L));
+                long end = normalizeEpochMs(props.optLong("end_time", 0L));
+                if (start <= 0L || end <= 0L) continue;
+                if (end < start) end = start;
+
+                if (earliestAny == null || start < earliestAny[0]) {
+                    earliestAny = new long[]{start, end};
+                }
+
+                int tripIdx = props.optInt("trip", -1);
+                String activity = props.optString("activity_type", "");
+                boolean isTrip = tripIdx > 0 || (!activity.isEmpty() && !"still".equalsIgnoreCase(activity));
+                if (isTrip && (earliestTrip == null || start < earliestTrip[0])) {
+                    earliestTrip = new long[]{start, end};
+                }
+            }
+
+            return earliestTrip != null ? earliestTrip : earliestAny;
+        } catch (JSONException e) {
+            Log.w(TAG, "Failed to parse trajectory GeoJSON for first segment", e);
+            return null;
+        }
+    }
+
+    private static long normalizeEpochMs(long val) {
+        if (val <= 0L) return 0L;
+        return val < 1_000_000_000_000L ? val * 1000L : val;
+    }
+
     private void refreshSingleDay(LocalDate day, int expectedGeneration,
                                   String previousSignature, boolean retryOnceIfUnchanged) {
         if (expectedGeneration != loadGeneration) return;
-
-        fetchDayJson(day, expectedGeneration, new DayJsonCallback() {
+        fetchFirstSegmentJson(day, expectedGeneration, true, new DayJsonCallback() {
             @Override
-            public void onResult(@Nullable String json, boolean partial) {
+            public void onResult(@Nullable String json) {
                 if (expectedGeneration != loadGeneration) return;
-                DaySummary updated = parseDayResults(day, json, partial);
+                DaySummary updated = parseDayResults(day, json);
                 writeCachedDay(updated);
                 replaceDayInLiveList(updated);
 
@@ -526,8 +563,6 @@ public class ExposureOverviewViewModel extends ViewModel {
                     mainHandler.postDelayed(() ->
                             refreshSingleDay(day, loadGeneration, previousSignature, false), 3000L);
                 } else if (!retryOnceIfUnchanged && updated.status != DayStatus.CALCULATED) {
-                    // The job left the agent's "active" list, but there are still no results. The agent does not
-                    // report failed jobs to the app, so this is the only sign that the calculation failed there.
                     _error.postValue("The calculation for " + day + " finished but produced no results. "
                             + "It may have failed on the server.");
                 }
@@ -555,14 +590,13 @@ public class ExposureOverviewViewModel extends ViewModel {
 
     private String buildDaySignature(DaySummary summary) {
         StringBuilder sb = new StringBuilder();
-        sb.append(summary.status.name()).append('|').append(summary.tripOrStayCount);
+        sb.append(summary.status.name());
         for (ConfigSummary c : summary.configs) {
             sb.append('|').append(c.dataset).append(':').append(c.calcType).append(':').append(c.buffers);
         }
         return sb.toString();
     }
 
-    /** Publishes what has been loaded so far, without ending the loading state. */
     private void publishSnapshot(Map<LocalDate, DaySummary> dayMap, int generation) {
         if (generation != loadGeneration) return;
         List<DaySummary> sorted;
@@ -579,7 +613,6 @@ public class ExposureOverviewViewModel extends ViewModel {
                                int cachedHits,
                                int fetchedCount) {
         if (generation != loadGeneration) return;
-
         List<DaySummary> sorted = new ArrayList<>(dayMap.values());
         sorted.sort((a, b) -> b.date.compareTo(a.date));
 
@@ -606,7 +639,7 @@ public class ExposureOverviewViewModel extends ViewModel {
         List<DaySummary> next = new ArrayList<>(current.size());
         for (DaySummary item : current) {
             if (item.date.equals(date)) {
-                next.add(new DaySummary(item.date, status, item.tripOrStayCount, item.configs));
+                next.add(new DaySummary(item.date, status, item.configs));
             } else {
                 next.add(item);
             }
@@ -623,7 +656,6 @@ public class ExposureOverviewViewModel extends ViewModel {
         setAllDays(next);
     }
 
-    /** Single place that publishes the day list, so latestDays, _allDays and _visibleDays never disagree. */
     private void setAllDays(List<DaySummary> days) {
         synchronized (daysLock) {
             latestDays = days;
@@ -661,22 +693,14 @@ public class ExposureOverviewViewModel extends ViewModel {
     }
 
     private DaySummary parseDayResults(LocalDate day, @Nullable String json) {
-        return parseDayResults(day, json, false);
-    }
-
-    private DaySummary parseDayResults(LocalDate day, @Nullable String json, boolean partial) {
         if (runningDates.contains(day)) {
-            return new DaySummary(day, DayStatus.RUNNING, 0, new ArrayList<>());
+            return new DaySummary(day, DayStatus.RUNNING, new ArrayList<>());
         }
-        // an empty body means the server answered with nothing for this day
         if (json == null || json.isBlank()) {
-            return new DaySummary(day, DayStatus.MISSING, 0, new ArrayList<>());
+            return new DaySummary(day, DayStatus.MISSING, new ArrayList<>());
         }
 
         Map<String, Set<String>> buffersByConfig = new LinkedHashMap<>();
-        Map<String, Integer> countByConfig = new LinkedHashMap<>();
-        int groupsWithResults = 0;
-
         try {
             JSONArray groups = new JSONArray(json);
             for (int i = 0; i < groups.length(); i++) {
@@ -684,9 +708,6 @@ public class ExposureOverviewViewModel extends ViewModel {
                 if (group == null) continue;
                 JSONObject results = group.optJSONObject("results");
                 if (results == null || results.length() == 0) continue;
-
-                groupsWithResults++;
-                Set<String> seenInThisGroup = new HashSet<>();
 
                 Iterator<String> datasetKeys = results.keys();
                 while (datasetKeys.hasNext()) {
@@ -696,7 +717,6 @@ public class ExposureOverviewViewModel extends ViewModel {
 
                     List<List<String>> leafPaths = new ArrayList<>();
                     collectLeafPaths(root, new ArrayList<>(), leafPaths);
-
                     for (List<String> path : leafPaths) {
                         int distanceIdx = -1;
                         for (int k = 0; k < path.size(); k++) {
@@ -706,7 +726,6 @@ public class ExposureOverviewViewModel extends ViewModel {
                                 break;
                             }
                         }
-
                         String calcType;
                         String buffer;
                         if (distanceIdx < 0) {
@@ -718,27 +737,18 @@ public class ExposureOverviewViewModel extends ViewModel {
                             buffer = "-".equals(rawBuf) ? "Direct" : rawBuf;
                         }
                         if (calcType.isEmpty()) calcType = dataset;
-
                         String configKey = dataset + "|" + calcType;
                         buffersByConfig.computeIfAbsent(configKey, x -> new LinkedHashSet<>()).add(buffer);
-                        if (seenInThisGroup.add(configKey)) {
-                            countByConfig.put(configKey, countByConfig.getOrDefault(configKey, 0) + 1);
-                        }
                     }
                 }
             }
         } catch (JSONException e) {
-            // not the JSON array we expect (error page, error object, truncated body ...): we do NOT know
-            // that the day has no results, so do not report it as MISSING (and never cache it)
             Log.w(TAG, "Unreadable exposure reply for " + day + ": " + abbreviate(json), e);
-            return new DaySummary(day, DayStatus.UNAVAILABLE, 0, new ArrayList<>());
+            return new DaySummary(day, DayStatus.UNAVAILABLE, new ArrayList<>());
         }
 
-        if (groupsWithResults == 0 || buffersByConfig.isEmpty()) {
-            // If a day you KNOW has results lands here, this log line shows exactly what the server sent
-            Log.i(TAG, "No usable results parsed for " + day + " (groupsWithResults=" + groupsWithResults
-                    + "), raw reply: " + abbreviate(json));
-            return new DaySummary(day, DayStatus.MISSING, 0, new ArrayList<>());
+        if (buffersByConfig.isEmpty()) {
+            return new DaySummary(day, DayStatus.MISSING, new ArrayList<>());
         }
 
         List<ConfigSummary> configs = new ArrayList<>();
@@ -748,11 +758,10 @@ public class ExposureOverviewViewModel extends ViewModel {
             String calcType = parts.length > 1 ? parts[1] : dataset;
             List<String> sortedBuffers = new ArrayList<>(entry.getValue());
             sortedBuffers.sort(ExposureOverviewViewModel::compareDistanceKeys);
-            int segCount = countByConfig.getOrDefault(entry.getKey(), groupsWithResults);
-            configs.add(new ConfigSummary(dataset, calcType, sortedBuffers, segCount));
+            configs.add(new ConfigSummary(dataset, calcType, sortedBuffers));
         }
 
-        return new DaySummary(day, DayStatus.CALCULATED, groupsWithResults, configs, partial);
+        return new DaySummary(day, DayStatus.CALCULATED, configs);
     }
 
     private static String abbreviate(String text) {
@@ -767,7 +776,6 @@ public class ExposureOverviewViewModel extends ViewModel {
             if ("collapse".equals(key) || "display_order".equals(key)) continue;
             Object child = node.opt(key);
             if (child == null || child == JSONObject.NULL || child instanceof JSONArray) continue;
-
             List<String> next = new ArrayList<>(path);
             next.add(key);
             if (child instanceof JSONObject) {
@@ -778,37 +786,26 @@ public class ExposureOverviewViewModel extends ViewModel {
         }
     }
 
-    /**
-     * CALCULATED and MISSING answers are cached, because the server really answered. RUNNING, LOADING and
-     * UNAVAILABLE (failed request) are never stored: they say nothing about the day. Each entry records when it
-     * was fetched, which decides whether it is final (see readCachedDay). Caching MISSING is what stops every
-     * "Calculate" row from being asked about again on every open; a manual calculation or the refresh icon
-     * replaces such an entry.
-     */
     private void writeCachedDay(DaySummary summary) {
         if (summary.status != DayStatus.CALCULATED && summary.status != DayStatus.MISSING) return;
-        if (summary.partial) return;   // some windows failed: retry next time instead of remembering a gap
         try {
             JSONObject root = new JSONObject();
             root.put("v", CACHE_VERSION);
             root.put("host", host);
             root.put("fetchedAt", System.currentTimeMillis());
             root.put("status", summary.status.name());
-            root.put("count", summary.tripOrStayCount);
+
             JSONArray cfgArr = new JSONArray();
             for (ConfigSummary cfg : summary.configs) {
                 JSONObject obj = new JSONObject();
                 obj.put("dataset", cfg.dataset);
                 obj.put("calcType", cfg.calcType);
-                obj.put("segmentCount", cfg.segmentCount);
                 JSONArray bufArr = new JSONArray();
                 for (String b : cfg.buffers) bufArr.put(b);
                 obj.put("buffers", bufArr);
                 cfgArr.put(obj);
             }
             root.put("configs", cfgArr);
-            // the key stays the plain date string: ExposureCalculationAgentRepository.invalidateCacheForRange
-            // removes entries by that key after every calculation, wherever in the app it was started
             cachePrefs.edit().putString(summary.date.toString(), root.toString()).apply();
         } catch (JSONException ignored) {
         }
@@ -819,13 +816,6 @@ public class ExposureOverviewViewModel extends ViewModel {
         return readCachedDay(day, false);
     }
 
-    /**
-     * @param allowStale true to also accept an entry that is not final yet (used only to show something while
-     *                   the live request runs or after it failed). A stale MISSING is never returned: showing
-     *                   "not calculated" from an old guess would be misleading.
-     * @return the cached day, or null if there is none, it is from another server / an old cache version,
-     *         or it is not final yet (fetched while the day was still current)
-     */
     @Nullable
     private DaySummary readCachedDay(LocalDate day, boolean allowStale) {
         String raw = cachePrefs.getString(day.toString(), null);
@@ -841,7 +831,6 @@ public class ExposureOverviewViewModel extends ViewModel {
             long dayEnd = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
             if (!allowStale && fetchedAt < dayEnd + FINALISATION_GRACE_MS) return null;
 
-            int count = root.optInt("count", 0);
             JSONArray cfgArr = root.optJSONArray("configs");
             List<ConfigSummary> configs = new ArrayList<>();
             if (cfgArr != null) {
@@ -858,13 +847,12 @@ public class ExposureOverviewViewModel extends ViewModel {
                     configs.add(new ConfigSummary(
                             obj.optString("dataset"),
                             obj.optString("calcType"),
-                            buffers,
-                            obj.optInt("segmentCount", count)));
+                            buffers));
                 }
             }
-            if (status == DayStatus.MISSING) return new DaySummary(day, status, 0, new ArrayList<>());
-            if (configs.isEmpty()) return null;   // a CALCULATED day always has at least one config
-            return new DaySummary(day, status, count, configs);
+            if (status == DayStatus.MISSING) return new DaySummary(day, status, new ArrayList<>());
+            if (configs.isEmpty()) return null;
+            return new DaySummary(day, status, configs);
         } catch (Exception e) {
             return null;
         }

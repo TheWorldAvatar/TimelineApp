@@ -313,7 +313,7 @@
                             android:id="@+id/legend_text_1"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Visit"
+                            android:text="Dwell"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="11.5sp" />
                     </LinearLayout>

@@ -69,7 +69,7 @@ public class ActivitySummaryAdapter extends RecyclerView.Adapter<ActivitySummary
             case "bike":
                 return "Cycle";
             case "still":
-                return "Stay";
+                return "Dwell";
             default:
                 return type;
         }

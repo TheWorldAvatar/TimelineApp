@@ -139,15 +139,15 @@ public class ActivityItemAdapter extends RecyclerView.Adapter<ActivityItemAdapte
             case "walking":
                 return "Walking";
             case "vehicle":
-                return "Bus / Vehicle";
+                return "Vehicle";
             case "bike":
                 return "Cycling";
             case "still":
-                return "Stationary";
+                return "Dwell";
             case "lost_signal":
                 return "Lost signal";
             default:
-                return trip == 0 ? "Stay" : "Trip Segment";
+                return trip == 0 ? "Dwell" : "Trip Segment";
         }
     }
 

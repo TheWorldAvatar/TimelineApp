@@ -18,6 +18,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
@@ -31,7 +32,6 @@ import java.util.Locale;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
-import uk.ac.cam.cares.jps.ui.impl.viewmodel.TimelineDateNavigationViewModel;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureOverviewBinding;
 import uk.ac.cam.cares.jps.user.setting.ExposureSettingFragment;
@@ -44,7 +44,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
 
     private FragmentExposureOverviewBinding binding;
     private ExposureOverviewViewModel viewModel;
-    private TimelineDateNavigationViewModel dateNavViewModel;
     private ExposureDayAdapter adapter;
 
     @Nullable
@@ -53,7 +52,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentExposureOverviewBinding.inflate(inflater, container, false);
         viewModel = new ViewModelProvider(this).get(ExposureOverviewViewModel.class);
-        dateNavViewModel = new ViewModelProvider(requireActivity()).get(TimelineDateNavigationViewModel.class);
         return binding.getRoot();
     }
 
@@ -66,7 +64,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         final int initTop = root.getPaddingTop();
         final int initRight = root.getPaddingRight();
         final int initBottom = root.getPaddingBottom();
-
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -84,7 +81,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 ((AppDrawerHost) getActivity()).openNavigationDrawer();
             }
         });
-
         binding.exposureOverviewToolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.action_refresh_exposures) {
                 viewModel.refreshCurrentMonth();
@@ -120,7 +116,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                         Toast.makeText(requireContext(),
                                 "Starting exposure calculation for " + date,
                                 Toast.LENGTH_SHORT).show();
-                        // Short delay ensures asynchronous preference write finishes before reading params
                         new Handler(Looper.getMainLooper()).postDelayed(() -> {
                             if (viewModel != null) {
                                 viewModel.triggerCalculationForDay(date);
@@ -183,7 +178,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 selectedFg,
                 unselectedCountColor,
                 unselectedLabelColor);
-
         applyTabStyle(
                 binding.tabFilterCalculated,
                 binding.tvFilterCalculatedCount,
@@ -193,7 +187,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 selectedFg,
                 unselectedCountColor,
                 unselectedLabelColor);
-
         applyTabStyle(
                 binding.tabFilterMissing,
                 binding.tvFilterMissingCount,
@@ -228,7 +221,7 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             if (d.status == ExposureOverviewViewModel.DayStatus.CALCULATED) {
                 calculated++;
             } else if (d.status == ExposureOverviewViewModel.DayStatus.LOADING) {
-                loading++;   // still being checked: neither calculated nor missing yet
+                loading++;
             } else {
                 missing++;
             }
@@ -241,16 +234,19 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
     }
 
     @Override
-    public void onViewOnMap(LocalDate date) {
-        dateNavViewModel.requestDate(date);
-        NavHostFragment.findNavController(this).navigateUp();
-    }
-
-    @Override
-    public void onCalculate(LocalDate date) {
+    public void onSelectCalculation(LocalDate date) {
         Bundle args = new Bundle();
         args.putString(ExposureSettingFragment.ARG_PENDING_CALC_DATE, date.toString());
         NavHostFragment.findNavController(this).navigate(R.id.action_global_exposure_setting, args);
+    }
+
+    @Override
+    public void onCompareTrips(LocalDate date) {
+        NavOptions options = new NavOptions.Builder()
+                .setLaunchSingleTop(true)
+                .build();
+        NavHostFragment.findNavController(this)
+                .navigate(R.id.action_global_compare_trips, null, options);
     }
 
     @Override

@@ -40,7 +40,6 @@ import java.util.Map;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
-import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.BottomSheetTripPickerBinding;
 import uk.ac.cam.cares.jps.user.databinding.FragmentCompareTripsBinding;
 import uk.ac.cam.cares.jps.user.exposure.CompareTripsViewModel.ComparableTrip;
@@ -110,6 +109,17 @@ public class CompareTripsFragment extends Fragment {
         }
     }
 
+    private List<ComparableTrip> readyTrips(List<ComparableTrip> selected) {
+        List<ComparableTrip> ready = new ArrayList<>();
+        if (selected == null) return ready;
+        for (ComparableTrip t : selected) {
+            if (!t.isLoadingMetrics && !t.metrics.isEmpty()) {
+                ready.add(t);
+            }
+        }
+        return ready;
+    }
+
     private void renderAll() {
         if (binding == null) return;
         List<ComparableTrip> selected = viewModel.selectedTrips.getValue();
@@ -123,7 +133,8 @@ public class CompareTripsFragment extends Fragment {
 
         renderSelectedTripStrip(selected);
 
-        boolean canCompare = selected.size() >= 2;
+        List<ComparableTrip> ready = readyTrips(selected);
+        boolean canCompare = ready.size() >= 2;
         binding.emptyCompareCard.setVisibility(canCompare ? View.GONE : View.VISIBLE);
         binding.comparisonContentGroup.setVisibility(canCompare ? View.VISIBLE : View.GONE);
 
@@ -131,7 +142,7 @@ public class CompareTripsFragment extends Fragment {
             renderDatasetChips();
             renderBufferToggle();
             renderComparisonCards();
-            renderMetricsMatrix(selected);
+            renderMetricsMatrix(ready);
         }
     }
 
@@ -147,6 +158,8 @@ public class CompareTripsFragment extends Fragment {
                 binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF64748B);
         int primary = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int errorColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorError, 0xFFBA1A1A);
 
         for (int i = 0; i < selected.size(); i++) {
             ComparableTrip trip = selected.get(i);
@@ -199,8 +212,19 @@ public class CompareTripsFragment extends Fragment {
             info.addView(titleTv);
 
             TextView subTv = new TextView(requireContext());
-            subTv.setText(trip.formattedSummaryLine());
-            subTv.setTextColor(onSurfaceVariant);
+            if (trip.isLoadingMetrics) {
+                int current = Math.min(trip.sessionsLoaded + 1, Math.max(1, trip.sessionsTotal));
+                int total = Math.max(1, trip.sessionsTotal);
+                subTv.setText(String.format(Locale.getDefault(),
+                        "Querying session %d of %d…", current, total));
+                subTv.setTextColor(primary);
+            } else if (trip.metricsError != null) {
+                subTv.setText(trip.metricsError);
+                subTv.setTextColor(errorColor);
+            } else {
+                subTv.setText(trip.formattedSummaryLine());
+                subTv.setTextColor(onSurfaceVariant);
+            }
             subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             subTv.setFontFeatureSettings("tnum");
             subTv.setMaxLines(1);
@@ -208,7 +232,20 @@ public class CompareTripsFragment extends Fragment {
             info.addView(subTv);
             row.addView(info);
 
-            if (i == 0) {
+            if (trip.metricsError != null && !trip.isLoadingMetrics) {
+                MaterialButton retryBtn = new MaterialButton(
+                        requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                retryBtn.setText("Retry");
+                retryBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                retryBtn.setTextColor(primary);
+                retryBtn.setMinHeight(dp(32));
+                retryBtn.setMinimumHeight(dp(32));
+                retryBtn.setInsetTop(0);
+                retryBtn.setInsetBottom(0);
+                retryBtn.setPadding(dp(10), 0, dp(10), 0);
+                retryBtn.setOnClickListener(v -> viewModel.retryTrip(trip.id));
+                row.addView(retryBtn);
+            } else if (i == 0) {
                 TextView baseTv = new TextView(requireContext());
                 baseTv.setText("Baseline");
                 baseTv.setTextColor(onSurfaceVariant);
@@ -276,31 +313,26 @@ public class CompareTripsFragment extends Fragment {
     private void renderBufferToggle() {
         List<String> buffers = viewModel.buffers.getValue();
         String activeBuffer = viewModel.selectedBuffer.getValue();
-        binding.bufferToggleGroup.clearOnButtonCheckedListeners();
+        binding.bufferToggleGroup.setOnCheckedStateChangeListener(null);
         binding.bufferToggleGroup.removeAllViews();
 
         if (buffers == null || buffers.isEmpty()) return;
 
         for (String buf : buffers) {
-            MaterialButton btn = new MaterialButton(
-                    requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-            btn.setId(View.generateViewId());
-            btn.setText("-".equals(buf) ? "Direct" : buf);
-            btn.setTag(buf);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            btn.setMinHeight(dp(38));
-            btn.setMinimumHeight(dp(38));
-            binding.bufferToggleGroup.addView(btn);
-            if (buf.equals(activeBuffer)) {
-                binding.bufferToggleGroup.check(btn.getId());
-            }
+            Chip chip = new Chip(requireContext());
+            chip.setId(View.generateViewId());
+            chip.setText("-".equals(buf) ? "Direct" : buf);
+            chip.setCheckable(true);
+            chip.setChecked(buf.equals(activeBuffer));
+            chip.setTag(buf);
+            binding.bufferToggleGroup.addView(chip);
         }
 
-        binding.bufferToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
-            View btn = group.findViewById(checkedId);
-            if (btn != null && btn.getTag() instanceof String) {
-                viewModel.setBuffer((String) btn.getTag());
+        binding.bufferToggleGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (checkedIds.isEmpty()) return;
+            View checked = group.findViewById(checkedIds.get(0));
+            if (checked != null && checked.getTag() instanceof String) {
+                viewModel.setBuffer((String) checked.getTag());
             }
         });
     }
@@ -309,14 +341,13 @@ public class CompareTripsFragment extends Fragment {
         if (binding == null) return;
         binding.comparisonCardsContainer.removeAllViews();
 
-        List<ComparableTrip> selected = viewModel.selectedTrips.getValue();
+        List<ComparableTrip> selected = readyTrips(viewModel.selectedTrips.getValue());
         String activeDataset = viewModel.selectedDataset.getValue();
         String activeBuffer = viewModel.selectedBuffer.getValue();
-        if (selected == null || selected.size() < 2 || activeDataset == null || activeBuffer == null) {
+        if (selected.size() < 2 || activeDataset == null || activeBuffer == null) {
             return;
         }
 
-        // Collect all unique calculation types for the active dataset + buffer
         List<String> calcTypes = new ArrayList<>();
         for (ComparableTrip trip : selected) {
             for (MetricEntry m : trip.metrics) {
@@ -342,6 +373,7 @@ public class CompareTripsFragment extends Fragment {
             double maxVal = 0.0;
             Double baselineVal = null;
             boolean isAvgMetric = false;
+
             for (int i = 0; i < selected.size(); i++) {
                 MetricEntry m = selected.get(i).findMetric(activeDataset, calcType, activeBuffer);
                 if (m != null) {
@@ -368,7 +400,6 @@ public class CompareTripsFragment extends Fragment {
             body.setOrientation(LinearLayout.VERTICAL);
             body.setPadding(dp(16), dp(14), dp(16), dp(14));
 
-            // Header
             LinearLayout header = new LinearLayout(requireContext());
             header.setOrientation(LinearLayout.HORIZONTAL);
             header.setGravity(Gravity.CENTER_VERTICAL);
@@ -390,7 +421,6 @@ public class CompareTripsFragment extends Fragment {
             header.addView(bufTv);
             body.addView(header);
 
-            // Bars per selected trip
             for (int i = 0; i < selected.size(); i++) {
                 ComparableTrip trip = selected.get(i);
                 int seriesColor = TripPickerAdapter.SERIES_COLORS[i % TripPickerAdapter.SERIES_COLORS.length];
@@ -408,8 +438,7 @@ public class CompareTripsFragment extends Fragment {
                 topRow.setGravity(Gravity.CENTER_VERTICAL);
 
                 View dot = new View(requireContext());
-                LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-                dot.setLayoutParams(dotLp);
+                dot.setLayoutParams(new LinearLayout.LayoutParams(dp(8), dp(8)));
                 GradientDrawable dotBg = new GradientDrawable();
                 dotBg.setShape(GradientDrawable.OVAL);
                 dotBg.setColor(seriesColor);
@@ -453,7 +482,6 @@ public class CompareTripsFragment extends Fragment {
                 topRow.addView(valueTv);
                 rowWrap.addView(topRow);
 
-                // Bar track
                 if (m != null && m.numericValue != null) {
                     LinearLayout track = new LinearLayout(requireContext());
                     LinearLayout.LayoutParams trkLp = new LinearLayout.LayoutParams(
@@ -465,7 +493,9 @@ public class CompareTripsFragment extends Fragment {
                     trackBg.setColor(surfaceVariant);
                     track.setBackground(trackBg);
 
-                    float ratio = maxVal > 0 ? (float) Math.max(0.06, Math.min(1.0, m.numericValue / maxVal)) : 0.06f;
+                    float ratio = maxVal > 0
+                            ? (float) Math.max(0.06, Math.min(1.0, m.numericValue / maxVal))
+                            : 0.06f;
                     View fill = new View(requireContext());
                     fill.setLayoutParams(new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.MATCH_PARENT, ratio));
@@ -507,6 +537,7 @@ public class CompareTripsFragment extends Fragment {
     }
 
     private void renderMetricsMatrix(List<ComparableTrip> selected) {
+        if (binding == null) return;
         binding.matrixTableContainer.removeAllViews();
 
         int onSurface = MaterialColors.getColor(
@@ -516,7 +547,6 @@ public class CompareTripsFragment extends Fragment {
         int outline = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorOutline, 0xFFE2E8F0);
 
-        // Header row
         LinearLayout headerRow = new LinearLayout(requireContext());
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setPadding(0, 0, 0, dp(8));
@@ -547,7 +577,6 @@ public class CompareTripsFragment extends Fragment {
         divider.setAlpha(0.25f);
         binding.matrixTableContainer.addView(divider);
 
-        // Unique combinations preserving discovery order
         Map<String, String[]> combos = new LinkedHashMap<>();
         for (ComparableTrip trip : selected) {
             for (MetricEntry m : trip.metrics) {

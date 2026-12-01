@@ -34,6 +34,8 @@ import com.mapbox.maps.Style;
 import com.mapbox.maps.plugin.animation.MapAnimationOptions;
 import com.mapbox.maps.plugin.gestures.GesturesPlugin;
 import com.mapbox.maps.plugin.gestures.GesturesUtils;
+import com.mapbox.maps.CoordinateBounds;
+import com.mapbox.maps.EdgeInsets;
 
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
@@ -902,8 +904,8 @@ public class TrajectoryManager {
         boolean activity = colorMode == ColorMode.ACTIVITY;
 
         String[] labels = activity
-                ? new String[]{"Walking", "Still", "Vehicle", "Bicycle", "Lost signal"}
-                : new String[]{"Visit", "Trip", "", "", ""};
+                ? new String[]{"Walking", "Dwell", "Vehicle", "Bicycle", "Lost signal"}
+                : new String[]{"Dwell", "Trip", "", "", ""};
         String[] colors = activity
                 ? new String[]{activityColors.get("walking"), activityColors.get("still"),
                 activityColors.get("vehicle"), activityColors.get("bike"), activityColors.get("lost_signal")}
@@ -1158,27 +1160,119 @@ public class TrajectoryManager {
     }
 
     private void resetCameraCentre(MapView mapView, JSONArray bbox) {
-        mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
-            Point newCenter = getBBoxCenter(bbox);
-            if (newCenter == null) {
-                return null;
+        if (bbox == null || bbox.length() < 4) {
+            return;
+        }
+        try {
+            double lng1 = bbox.getDouble(0);
+            double lat1 = bbox.getDouble(1);
+            double lng2 = bbox.getDouble(2);
+            double lat2 = bbox.getDouble(3);
+
+            double minLng = Math.min(lng1, lng2);
+            double maxLng = Math.max(lng1, lng2);
+            double minLat = Math.min(lat1, lat2);
+            double maxLat = Math.max(lat1, lat2);
+
+            Runnable applyCamera = () -> {
+                if (Math.abs(maxLng - minLng) < 1e-5 && Math.abs(maxLat - minLat) < 1e-5) {
+                    mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
+                        plugin.flyTo(new CameraOptions.Builder()
+                                        .center(Point.fromLngLat(minLng, minLat))
+                                        .zoom(15.5)
+                                        .build(),
+                                new MapAnimationOptions.Builder().duration(1500).build(),
+                                null);
+                        return null;
+                    });
+                    return;
+                }
+
+                CoordinateBounds bounds = new CoordinateBounds(
+                        Point.fromLngLat(minLng, minLat),
+                        Point.fromLngLat(maxLng, maxLat),
+                        false
+                );
+                float dp = mapView.getResources().getDisplayMetrics().density;
+                EdgeInsets padding = new EdgeInsets(
+                        110.0 * dp, // top: clear top bar
+                        48.0 * dp,  // left
+                        240.0 * dp, // bottom: clear bottom sheet peek
+                        48.0 * dp   // right
+                );
+
+                CameraOptions fittedCamera = mapView.getMapboxMap().cameraForCoordinateBounds(
+                        bounds,
+                        padding,
+                        0.0,   // bearing
+                        0.0,   // pitch
+                        16.0,  // maxZoom cap so short segments don't over-zoom
+                        null
+                );
+
+                mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
+                    plugin.flyTo(
+                            fittedCamera,
+                            new MapAnimationOptions.Builder().duration(1500).build(),
+                            null
+                    );
+                    return null;
+                });
+            };
+
+            if (mapView.getWidth() > 0 && mapView.getHeight() > 0) {
+                applyCamera.run();
+            } else {
+                mapView.post(applyCamera);
             }
-            plugin.flyTo(new CameraOptions.Builder()
-                            .center(newCenter)
-                            .build(),
-                    new MapAnimationOptions.Builder().duration(2000).build(),
-                    null);
-            return null;
-        });
+        } catch (JSONException e) {
+            LOGGER.info("Invalid trajectory bbox, skipping camera fit");
+        }
     }
 
     private void resetCameraCentre(MapView mapView, TrajectoryByDate trajectoryByDate) {
         try {
             JSONObject jsonObject = new JSONObject(trajectoryByDate.getTrajectoryStr());
-            JSONArray bbox = jsonObject.getJSONArray("bbox");
+            JSONArray bbox = jsonObject.optJSONArray("bbox");
+            if (bbox != null && bbox.length() >= 4) {
+                resetCameraCentre(mapView, bbox);
+                return;
+            }
+        } catch (JSONException ignored) {
+        }
 
-            resetCameraCentre(mapView, bbox);
-        } catch (JSONException e) {
+        // Fallback: compute union bbox from segment bboxes if root "bbox" is missing
+        double minLng = Double.POSITIVE_INFINITY;
+        double minLat = Double.POSITIVE_INFINITY;
+        double maxLng = Double.NEGATIVE_INFINITY;
+        double maxLat = Double.NEGATIVE_INFINITY;
+        boolean found = false;
+
+        for (TrajectorySegment seg : trajectoryByDate.getTrajectorySegments()) {
+            JSONArray segBox = seg.getBbox();
+            if (segBox == null || segBox.length() < 4) continue;
+            try {
+                double lng1 = segBox.getDouble(0);
+                double lat1 = segBox.getDouble(1);
+                double lng2 = segBox.getDouble(2);
+                double lat2 = segBox.getDouble(3);
+                minLng = Math.min(minLng, Math.min(lng1, lng2));
+                maxLng = Math.max(maxLng, Math.max(lng1, lng2));
+                minLat = Math.min(minLat, Math.min(lat1, lat2));
+                maxLat = Math.max(maxLat, Math.max(lat1, lat2));
+                found = true;
+            } catch (JSONException ignored) {
+            }
+        }
+
+        if (found) {
+            JSONArray unionBox = new JSONArray();
+            try {
+                unionBox.put(minLng).put(minLat).put(maxLng).put(maxLat);
+                resetCameraCentre(mapView, unionBox);
+            } catch (JSONException ignored) {
+            }
+        } else {
             LOGGER.info("No trajectory retrieved, no need to reset camera");
         }
     }
