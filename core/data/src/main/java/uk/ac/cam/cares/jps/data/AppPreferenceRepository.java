@@ -29,6 +29,7 @@ public class AppPreferenceRepository {
     private final String KEY_EXPOSURE_CALC_TYPE = "exposure_calc_type";
     private final String KEY_EXPOSURE_DISTANCE = "exposure_distance";
     private final String KEY_SELECTED_EXPOSURE_PRESETS = "selected_exposure_presets";
+    private final String KEY_DISPLAY_DATASETS = "display_datasets";
 
     public AppPreferenceRepository(LoginRepository loginRepository, Context applicationContext) {
         this.context = applicationContext;
@@ -149,6 +150,15 @@ public class AppPreferenceRepository {
 
     public void setExposureDistance(String value) {
         setFieldInSharedPref(KEY_EXPOSURE_DISTANCE, value);
+    }
+
+    /** Datasets drawn on the map, saved as a comma separated list of slots (see ExposureDisplaySlots). */
+    public void getDisplayDatasets(RepositoryCallback<String> callback) {
+        getFieldFromSharedPref(callback, KEY_DISPLAY_DATASETS, String.class);
+    }
+
+    public void setDisplayDatasets(String serializedSlots) {
+        setFieldInSharedPref(KEY_DISPLAY_DATASETS, serializedSlots);
     }
 
     public void getSelectedExposurePresetIds(RepositoryCallback<List<String>> callback) {

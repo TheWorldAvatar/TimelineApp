@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.List;
 import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
+import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
 import uk.ac.cam.cares.jps.model.ExposureDataset;
 
 import org.apache.log4j.LogManager;
@@ -44,6 +45,10 @@ public class AppPreferenceViewModel extends ViewModel {
     private final MutableLiveData<String> _exposureDatasetTableName = new MutableLiveData<>("");
     private final MutableLiveData<List<String>> _selectedExposurePresetIds =
             new MutableLiveData<>(Collections.emptyList());
+
+    /** Datasets drawn on the map: always ExposureDisplaySlots.MAX_SLOTS entries, "" = free slot. */
+    private final MutableLiveData<List<String>> _displayDatasetSlots =
+            new MutableLiveData<>(ExposureDisplaySlots.empty());
 
     private final ExposureDatasetRepository exposureDatasetRepository;
 
@@ -187,6 +192,17 @@ public class AppPreferenceViewModel extends ViewModel {
             public void onSuccess(String result) { _exposureDistance.postValue(result); }
             public void onFailure(Throwable error) { _accountError.postValue("Account error."); }
         });
+        appPreferenceRepository.getDisplayDatasets(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String result) {
+                _displayDatasetSlots.postValue(ExposureDisplaySlots.parse(result));
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                _accountError.postValue("Account error.");
+            }
+        });
         appPreferenceRepository.getSelectedExposurePresetIds(new RepositoryCallback<>() {
             @Override
             public void onSuccess(List<String> result) {
@@ -214,6 +230,17 @@ public class AppPreferenceViewModel extends ViewModel {
             _exposureDataset.setValue("");
             _exposureDatasetTableName.setValue("");
         }
+    }
+
+    /** Sets which datasets are drawn on the map (one entry per slot) and saves the choice. */
+    public void setDisplayDatasetSlots(List<String> slots) {
+        List<String> clean = ExposureDisplaySlots.parse(String.join(",", slots));
+        _displayDatasetSlots.setValue(clean);
+        appPreferenceRepository.setDisplayDatasets(ExposureDisplaySlots.serialize(clean));
+    }
+
+    public LiveData<List<String>> getDisplayDatasetSlots() {
+        return _displayDatasetSlots;
     }
 
     public LiveData<List<String>> getSelectedExposurePresetIds() {

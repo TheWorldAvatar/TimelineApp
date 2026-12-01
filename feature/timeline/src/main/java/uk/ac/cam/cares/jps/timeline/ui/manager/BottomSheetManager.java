@@ -102,6 +102,8 @@ public class BottomSheetManager {
     private final List<ResultPage> resultPages = new ArrayList<>();
     private int currentPageIndex = 0;
     private TrajectorySegment pendingSegment;
+    /** True while a (re)fetch for pendingSegment is running; cached results may be on screen meanwhile. */
+    private boolean refreshing;
 
     // Swipe / scroll handling
     private static final int AXIS_NONE = 0, AXIS_HORIZONTAL = 1, AXIS_VERTICAL = 2;
@@ -303,30 +305,54 @@ public class BottomSheetManager {
     }
 
     private void configureExposureFeatureInfo() {
-        exposureFeatureInfoViewModel.timelineResults.observe(lifecycleOwner, json -> {
-            if (json == null || pendingSegment == null) return;
-            resultPages.clear();
-            try {
-                JSONObject group = findMatchingGroup(new JSONArray(json), pendingSegment);
-                if (group != null) {
-                    tripDetailIdTv.setText(formatTripKey(group.getString("key")));
-                    buildResultPages(group.getJSONObject("results"));
-                } else {
-                    tripDetailIdTv.setText(fallbackSegmentTitle(pendingSegment));
-                }
-            } catch (JSONException e) {
-                LOGGER.error("Failed to parse exposure timeline results: " + e.getMessage(), e);
-            }
+        exposureFeatureInfoViewModel.timelineResults.observe(lifecycleOwner, result -> {
+            if (result == null || pendingSegment == null) return;
+            // A late reply for a segment the user has since left: ignore it (it is already in the cache for next time)
+            if (result.lowerbound != pendingSegment.getStartTime() || result.upperbound != pendingSegment.getEndTime()) return;
+
+            // Remember which dataset page is open so the refresh does not flip the user back to page 1
+            String openDataset = resultPages.isEmpty() ? null : resultPages.get(currentPageIndex).dataset;
+
+            refreshing = false;
+            renderResult(result.json, pendingSegment);
+
             currentPageIndex = 0;
+            if (openDataset != null) {
+                for (int i = 0; i < resultPages.size(); i++) {
+                    if (resultPages.get(i).dataset.equals(openDataset)) { currentPageIndex = i; break; }
+                }
+            }
             showCurrentPage();
         });
 
         exposureFeatureInfoViewModel.error.observe(lifecycleOwner, error -> {
             if (error != null) {
-                resultPages.clear();
+                refreshing = false;
+                // Deliberately NOT clearing resultPages: if cached results are showing, keep them rather than
+                // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
                 showCurrentPage();
             }
         });
+    }
+
+    /**
+     * Parses a /timeline reply and fills resultPages for the given segment.
+     * @return true if the reply contained a group matching the segment
+     */
+    private boolean renderResult(String json, TrajectorySegment segment) {
+        resultPages.clear();
+        try {
+            JSONObject group = findMatchingGroup(new JSONArray(json), segment);
+            if (group != null) {
+                tripDetailIdTv.setText(formatTripKey(group.getString("key")));
+                buildResultPages(group.getJSONObject("results"));
+                return true;
+            }
+            tripDetailIdTv.setText(fallbackSegmentTitle(segment));
+        } catch (JSONException e) {
+            LOGGER.error("Failed to parse exposure timeline results: " + e.getMessage(), e);
+        }
+        return false;
     }
 
     private void buildResultPages(JSONObject results) throws JSONException {
@@ -436,7 +462,7 @@ public class BottomSheetManager {
         if (!hasPages) {
             tripDetailTableHeaderGroup.setVisibility(View.GONE);
             tripDetailDistanceTv.setVisibility(View.VISIBLE);
-            tripDetailDistanceTv.setText("No exposure data");
+            tripDetailDistanceTv.setText(refreshing ? "Loading exposure summary…" : "No exposure data");
             tripDetailPageIndicatorTv.setText("");
             return;
         }
@@ -463,7 +489,9 @@ public class BottomSheetManager {
             tripDetailTableRows.addView(row);
         }
 
-        tripDetailPageIndicatorTv.setText(page.dataset + " · " + (currentPageIndex + 1) + " / " + resultPages.size());
+        // "updating…" tells the user these are earlier results while the fresh ones are fetched
+        tripDetailPageIndicatorTv.setText(page.dataset + " · " + (currentPageIndex + 1) + " / " + resultPages.size()
+                + (refreshing ? " · updating…" : ""));
     }
 
     private TextView makeCell(String text, boolean header, boolean valueColumn) {
@@ -509,6 +537,16 @@ public class BottomSheetManager {
             tripDetailBubble.setVisibility(View.VISIBLE);
 
             pendingSegment = clickedSegment;
+            refreshing = true;
+            resultPages.clear();
+            currentPageIndex = 0;
+
+            // Show the last results we got for this segment straight away (if any), then refresh in the background
+            String cached = exposureFeatureInfoViewModel.getCachedTimelineResults(
+                    clickedSegment.getStartTime(), clickedSegment.getEndTime());
+            if (cached != null && renderResult(cached, clickedSegment)) {
+                showCurrentPage();
+            }
             exposureFeatureInfoViewModel.getTimelineResults(clickedSegment.getStartTime(), clickedSegment.getEndTime());
         } else {
             tripDetailBubble.setVisibility(View.GONE);
