@@ -10,9 +10,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.data.AppPreferenceRepository;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
+import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.model.ExposureDataset;
 
 import org.apache.log4j.LogManager;
@@ -40,18 +42,19 @@ public class AppPreferenceViewModel extends ViewModel {
     private final MutableLiveData<String> _exposureCalcType = new MutableLiveData<>("");
     private final MutableLiveData<String> _exposureDistance = new MutableLiveData<>("");
     private final MutableLiveData<String> _exposureDatasetTableName = new MutableLiveData<>("");
-
+    private final MutableLiveData<List<String>> _selectedExposurePresetIds =
+            new MutableLiveData<>(Collections.emptyList());
 
     private final ExposureDatasetRepository exposureDatasetRepository;
 
     private final MutableLiveData<List<ExposureDataset>> _availableDatasets =
-        new MutableLiveData<>(Collections.emptyList());
+            new MutableLiveData<>(Collections.emptyList());
 
     private final Logger LOGGER = LogManager.getLogger(AppPreferenceViewModel.class);
 
     @Inject
     public AppPreferenceViewModel(AppPreferenceRepository appPreferenceRepository,
-                                ExposureDatasetRepository exposureDatasetRepository ) {
+                                  ExposureDatasetRepository exposureDatasetRepository) {
         this.appPreferenceRepository = appPreferenceRepository;
         this.exposureDatasetRepository = exposureDatasetRepository;
     }
@@ -166,7 +169,7 @@ public class AppPreferenceViewModel extends ViewModel {
     public LiveData<String> getAccountError() {
         return accountError;
     }
-    
+
     public void loadExposureParams() {
         appPreferenceRepository.getExposureDataset(new RepositoryCallback<>() {
             public void onSuccess(String result) { _exposureDataset.postValue(result); }
@@ -184,16 +187,49 @@ public class AppPreferenceViewModel extends ViewModel {
             public void onSuccess(String result) { _exposureDistance.postValue(result); }
             public void onFailure(Throwable error) { _accountError.postValue("Account error."); }
         });
+        appPreferenceRepository.getSelectedExposurePresetIds(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(List<String> result) {
+                _selectedExposurePresetIds.postValue(result != null ? result : Collections.emptyList());
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                _accountError.postValue("Account error.");
+            }
+        });
+    }
+
+    public void setSelectedExposurePresetIds(List<String> presetIds) {
+        List<String> safeList = presetIds != null ? new ArrayList<>(presetIds) : Collections.emptyList();
+        _selectedExposurePresetIds.setValue(safeList);
+        appPreferenceRepository.setSelectedExposurePresetIds(safeList);
+
+        List<ExposureCalculationPreset> resolved = ExposureCalculationPreset.fromIds(safeList);
+        if (!resolved.isEmpty()) {
+            ExposureCalculationPreset primary = resolved.get(0);
+            _exposureDataset.setValue(primary.getDisplayName());
+            _exposureDatasetTableName.setValue(primary.getTableName());
+        } else {
+            _exposureDataset.setValue("");
+            _exposureDatasetTableName.setValue("");
+        }
+    }
+
+    public LiveData<List<String>> getSelectedExposurePresetIds() {
+        return _selectedExposurePresetIds;
     }
 
     public void setExposureDataset(String value) {
         _exposureDataset.setValue(value);
         appPreferenceRepository.setExposureDataset(value);
     }
+
     public void setExposureCalcType(String value) {
         _exposureCalcType.setValue(value);
         appPreferenceRepository.setExposureCalcType(value);
     }
+
     public void setExposureDistance(String value) {
         _exposureDistance.setValue(value);
         appPreferenceRepository.setExposureDistance(value);
@@ -216,10 +252,12 @@ public class AppPreferenceViewModel extends ViewModel {
             }
         });
     }
+
     public void setExposureDatasetTableName(String value) {
         _exposureDatasetTableName.setValue(value);
         appPreferenceRepository.setExposureDatasetTableName(value);
     }
+
     public LiveData<String> getExposureDatasetTableName() { return _exposureDatasetTableName; }
 
     public LiveData<List<ExposureDataset>> getAvailableDatasets() {

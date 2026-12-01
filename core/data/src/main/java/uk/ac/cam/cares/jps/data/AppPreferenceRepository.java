@@ -7,8 +7,11 @@ import android.content.SharedPreferences;
 
 import org.apache.log4j.Logger;
 
+import java.util.List;
+
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.login.User;
+import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 import uk.ac.cam.cares.jps.utils.Utils;
 
@@ -25,6 +28,7 @@ public class AppPreferenceRepository {
     private final String KEY_EXPOSURE_DATASET_TABLE_NAME = "exposure_dataset_table_name";
     private final String KEY_EXPOSURE_CALC_TYPE = "exposure_calc_type";
     private final String KEY_EXPOSURE_DISTANCE = "exposure_distance";
+    private final String KEY_SELECTED_EXPOSURE_PRESETS = "selected_exposure_presets";
 
     public AppPreferenceRepository(LoginRepository loginRepository, Context applicationContext) {
         this.context = applicationContext;
@@ -117,13 +121,16 @@ public class AppPreferenceRepository {
     public void getExposureDataset(RepositoryCallback<String> callback) {
         getFieldFromSharedPref(callback, KEY_EXPOSURE_DATASET, String.class);
     }
+
     public void setExposureDataset(String value) {
         setFieldInSharedPref(KEY_EXPOSURE_DATASET, value);
     }
+
     // AppPreferenceRepository — mirror setExposureDataset/getExposureDataset exactly, new key
     public void setExposureDatasetTableName(String value) {
         setFieldInSharedPref(KEY_EXPOSURE_DATASET_TABLE_NAME, value);
     }
+
     public void getExposureDatasetTableName(RepositoryCallback<String> callback) {
         getFieldFromSharedPref(callback, KEY_EXPOSURE_DATASET_TABLE_NAME, String.class);
     }
@@ -131,6 +138,7 @@ public class AppPreferenceRepository {
     public void getExposureCalcType(RepositoryCallback<String> callback) {
         getFieldFromSharedPref(callback, KEY_EXPOSURE_CALC_TYPE, String.class);
     }
+
     public void setExposureCalcType(String value) {
         setFieldInSharedPref(KEY_EXPOSURE_CALC_TYPE, value);
     }
@@ -138,7 +146,52 @@ public class AppPreferenceRepository {
     public void getExposureDistance(RepositoryCallback<String> callback) {
         getFieldFromSharedPref(callback, KEY_EXPOSURE_DISTANCE, String.class);
     }
+
     public void setExposureDistance(String value) {
         setFieldInSharedPref(KEY_EXPOSURE_DISTANCE, value);
+    }
+
+    public void getSelectedExposurePresetIds(RepositoryCallback<List<String>> callback) {
+        getFieldFromSharedPref(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String raw) {
+                callback.onSuccess(ExposureCalculationPreset.parseIds(raw));
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                callback.onFailure(error);
+            }
+        }, KEY_SELECTED_EXPOSURE_PRESETS, String.class);
+    }
+
+    public void setSelectedExposurePresetIds(List<String> presetIds) {
+        final String serialized = ExposureCalculationPreset.serializeIds(presetIds);
+        final List<ExposureCalculationPreset> resolved = ExposureCalculationPreset.fromIds(presetIds);
+        final ExposureCalculationPreset primary = resolved.isEmpty() ? null : resolved.get(0);
+
+        loginRepository.getUserInfo(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(User result) {
+                SharedPreferences preferences = context.getSharedPreferences(
+                        Utils.getHashedFileName(result.getName()),
+                        MODE_PRIVATE);
+                SharedPreferences.Editor editor = preferences.edit()
+                        .putString(KEY_SELECTED_EXPOSURE_PRESETS, serialized);
+                if (primary != null) {
+                    editor.putString(KEY_EXPOSURE_DATASET, primary.getDisplayName());
+                    editor.putString(KEY_EXPOSURE_DATASET_TABLE_NAME, primary.getTableName());
+                } else {
+                    editor.putString(KEY_EXPOSURE_DATASET, "");
+                    editor.putString(KEY_EXPOSURE_DATASET_TABLE_NAME, "");
+                }
+                editor.apply();
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                LOGGER.error("Cannot fetch the user info, selected exposure presets not saved.");
+            }
+        });
     }
 }

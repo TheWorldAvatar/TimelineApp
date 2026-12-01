@@ -100,8 +100,14 @@ public class ExposureOverviewViewModel extends ViewModel {
 
     /** Bump this to throw away every cached day (e.g. after changing how replies are parsed). */
     private static final int CACHE_VERSION = 2;
-    /** A cached CALCULATED day older than this is re-fetched, because results can be added outside this app. */
-    private static final long CACHE_TTL_MS = 12L * 60 * 60 * 1000;
+    /**
+     * Results only change in two ways: (1) the server calculates today automatically, (2) the user runs a
+     * calculation from this screen (which deletes that day's cache entry itself). So a day is "final" once it was
+     * fetched AFTER that day ended (plus this grace period for late automatic runs just after midnight), and a
+     * final day is never requested again until the user taps refresh or recalculates it. A day fetched while it
+     * was still current (today) is not final and is re-checked on the next open.
+     */
+    private static final long FINALISATION_GRACE_MS = 3L * 60 * 60 * 1000;
 
     private static final String CACHE_PREFS_NAME = "exposure_overview_cache";
     private static final String COMPARE_CACHE_PREFS_NAME = "compare_trips_cache";
@@ -109,10 +115,16 @@ public class ExposureOverviewViewModel extends ViewModel {
     // The agent answers a whole-day request with many SPARQL queries against the stack, and when those fail
     // the agent returns HTTP 500. Several days at once made that worse, so days are requested one at a time.
     private static final int MAX_CONCURRENT_DAY_REQUESTS = 1;
-    /** If a whole-day request fails, the day is requested again in this many equal time windows. */
-    private static final int SPLIT_WINDOWS = 4;
+    // The agent's /timeline endpoint does the same heavy work for ANY time range (it walks every point the user
+    // has ever recorded), so splitting a failed day into smaller windows did not make it cheaper: it multiplied
+    // the load by up to 5. A failed day is now retried as ONE request, once, after a pause.
+    private static final int MAX_ATTEMPTS_PER_DAY = 2;
+    /** Pause before the retry (multiplied by the attempt number), so a struggling server gets time to recover. */
+    private static final long RETRY_BACKOFF_MS = 8_000L;
+    /** Pause between two consecutive day requests while loading a month, so requests never arrive back to back. */
+    private static final long GAP_BETWEEN_DAYS_MS = 1_500L;
     /** Stop loading the rest of the month after this many days in a row failed completely (server is down). */
-    private static final int MAX_CONSECUTIVE_FAILED_DAYS = 3;
+    private static final int MAX_CONSECUTIVE_FAILED_DAYS = 2;
 
     private static final Pattern STRICT_DISTANCE_KEY =
             Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
@@ -326,9 +338,10 @@ public class ExposureOverviewViewModel extends ViewModel {
                 continue;
             }
 
-            boolean isLatestDay = day.equals(latestRecordedDate);
+            // readCachedDay only returns a day that is final (see FINALISATION_GRACE_MS), so today, and a
+            // yesterday that has not been re-checked since midnight, are fetched; every older day comes from cache
             DaySummary cached = readCachedDay(day);
-            if (!forceRefresh && !isLatestDay && cached != null) {
+            if (!forceRefresh && cached != null) {
                 dayMap.put(day, cached);
                 cachedHits++;
             } else {
@@ -445,7 +458,8 @@ public class ExposureOverviewViewModel extends ViewModel {
                 publishDayMap(dayMap, generation, forceRefresh, cachedHits, total - failed);
             } else {
                 publishSnapshot(dayMap, generation);
-                next();
+                // do not fire the next day's heavy request immediately; give the server a moment between days
+                mainHandler.postDelayed(this::next, GAP_BETWEEN_DAYS_MS);
             }
         }
     }
@@ -458,11 +472,15 @@ public class ExposureOverviewViewModel extends ViewModel {
     }
 
     /**
-     * Fetches one day. If the whole-day request fails (the agent turns any failing SPARQL query into an HTTP 500,
-     * so a day with many trips and stays fails as a whole), the day is requested again in smaller windows so
-     * that one bad query only costs that window instead of the whole day.
+     * Fetches one day as a single request. If it fails, it is retried ONCE after a pause (RETRY_BACKOFF_MS).
+     * It is deliberately NOT split into smaller time windows any more: the agent does the same expensive
+     * per-point queries whatever the time range, so windows only added load to an already struggling server.
      */
     private void fetchDayJson(LocalDate day, int generation, DayJsonCallback callback) {
+        fetchDayJson(day, generation, 1, callback);
+    }
+
+    private void fetchDayJson(LocalDate day, int generation, int attempt, DayJsonCallback callback) {
         ZoneId zone = ZoneId.systemDefault();
         long lb = day.atStartOfDay(zone).toInstant().toEpochMilli();
         long ub = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
@@ -477,93 +495,19 @@ public class ExposureOverviewViewModel extends ViewModel {
             @Override
             public void onFailure(Throwable throwable) {
                 if (generation != loadGeneration) return;
-                Log.w(TAG, "Whole-day request failed for " + day + ", trying " + SPLIT_WINDOWS
-                        + " smaller windows", throwable);
-                new WindowedFetch(day, lb, ub, generation, throwable, callback).next();
+                if (attempt < MAX_ATTEMPTS_PER_DAY) {
+                    Log.w(TAG, "Request failed for " + day + " (attempt " + attempt + "), retrying once after "
+                            + (RETRY_BACKOFF_MS * attempt) + " ms", throwable);
+                    mainHandler.postDelayed(() -> {
+                        if (generation != loadGeneration) return;   // user moved to another month meanwhile
+                        fetchDayJson(day, generation, attempt + 1, callback);
+                    }, RETRY_BACKOFF_MS * attempt);
+                } else {
+                    Log.w(TAG, "Request failed for " + day + " after " + attempt + " attempts", throwable);
+                    callback.onFailure(throwable);
+                }
             }
         });
-    }
-
-    /** Requests one day in SPLIT_WINDOWS consecutive windows, one after the other, and merges the groups. */
-    private final class WindowedFetch {
-        private final LocalDate day;
-        private final long startMs;
-        private final long endMs;   // inclusive
-        private final int generation;
-        private final Throwable wholeDayError;
-        private final DayJsonCallback callback;
-        private final JSONArray merged = new JSONArray();
-        private final Set<String> seenTrips = new HashSet<>();
-        private int index = 0;
-        private int okWindows = 0;
-        private int failedWindows = 0;
-
-        WindowedFetch(LocalDate day, long startMs, long endMs, int generation,
-                      Throwable wholeDayError, DayJsonCallback callback) {
-            this.day = day;
-            this.startMs = startMs;
-            this.endMs = endMs;
-            this.generation = generation;
-            this.wholeDayError = wholeDayError;
-            this.callback = callback;
-        }
-
-        void next() {
-            if (generation != loadGeneration) return;
-            // two windows failed and none worked: the server is not going to answer this day, stop early
-            if (index >= SPLIT_WINDOWS || (okWindows == 0 && failedWindows >= 2)) {
-                finish();
-                return;
-            }
-            long span = (endMs + 1 - startMs) / SPLIT_WINDOWS;
-            long lb = startMs + index * span;
-            long ub = (index == SPLIT_WINDOWS - 1) ? endMs : lb + span - 1;
-            index++;
-
-            exposureInfoRepository.getTimelineResults(lb, ub, new RepositoryCallback<>() {
-                @Override
-                public void onSuccess(String result) {
-                    if (generation != loadGeneration) return;
-                    if (mergeWindow(result)) okWindows++; else failedWindows++;
-                    next();
-                }
-
-                @Override
-                public void onFailure(Throwable throwable) {
-                    if (generation != loadGeneration) return;
-                    Log.w(TAG, "Window " + index + "/" + SPLIT_WINDOWS + " failed for " + day, throwable);
-                    failedWindows++;
-                    next();
-                }
-            });
-        }
-
-        private boolean mergeWindow(@Nullable String result) {
-            if (result == null || result.isBlank()) return true;   // the server answered: nothing in this window
-            try {
-                JSONArray groups = new JSONArray(result);
-                for (int i = 0; i < groups.length(); i++) {
-                    JSONObject group = groups.optJSONObject(i);
-                    if (group == null) continue;
-                    // a trip that crosses a window boundary is returned by both windows: count it once
-                    String key = group.optString("key", "");
-                    if (key.startsWith("trip-") && !seenTrips.add(key)) continue;
-                    merged.put(group);
-                }
-                return true;
-            } catch (JSONException e) {
-                Log.w(TAG, "Unreadable window reply for " + day + ": " + abbreviate(result), e);
-                return false;
-            }
-        }
-
-        private void finish() {
-            if (okWindows == 0) {
-                callback.onFailure(wholeDayError);
-            } else {
-                callback.onResult(merged.toString(), failedWindows > 0);
-            }
-        }
     }
 
     private void refreshSingleDay(LocalDate day, int expectedGeneration,
@@ -581,6 +525,11 @@ public class ExposureOverviewViewModel extends ViewModel {
                 if (retryOnceIfUnchanged && buildDaySignature(updated).equals(previousSignature)) {
                     mainHandler.postDelayed(() ->
                             refreshSingleDay(day, loadGeneration, previousSignature, false), 3000L);
+                } else if (!retryOnceIfUnchanged && updated.status != DayStatus.CALCULATED) {
+                    // The job left the agent's "active" list, but there are still no results. The agent does not
+                    // report failed jobs to the app, so this is the only sign that the calculation failed there.
+                    _error.postValue("The calculation for " + day + " finished but produced no results. "
+                            + "It may have failed on the server.");
                 }
             }
 
@@ -830,18 +779,14 @@ public class ExposureOverviewViewModel extends ViewModel {
     }
 
     /**
-     * Only CALCULATED days are cached. MISSING / UNAVAILABLE / RUNNING are never stored: they are cheap to
-     * re-check, and caching them was the main reason a day with results could keep showing "Not calculated"
-     * (one empty or failed reply was remembered for good for every day except the latest one).
+     * CALCULATED and MISSING answers are cached, because the server really answered. RUNNING, LOADING and
+     * UNAVAILABLE (failed request) are never stored: they say nothing about the day. Each entry records when it
+     * was fetched, which decides whether it is final (see readCachedDay). Caching MISSING is what stops every
+     * "Calculate" row from being asked about again on every open; a manual calculation or the refresh icon
+     * replaces such an entry.
      */
     private void writeCachedDay(DaySummary summary) {
-        if (summary.status != DayStatus.CALCULATED) {
-            // also drop any older entry so a stale CALCULATED result cannot outlive a newer MISSING answer
-            if (summary.status == DayStatus.MISSING) {
-                cachePrefs.edit().remove(summary.date.toString()).apply();
-            }
-            return;
-        }
+        if (summary.status != DayStatus.CALCULATED && summary.status != DayStatus.MISSING) return;
         if (summary.partial) return;   // some windows failed: retry next time instead of remembering a gap
         try {
             JSONObject root = new JSONObject();
@@ -875,10 +820,11 @@ public class ExposureOverviewViewModel extends ViewModel {
     }
 
     /**
-     * @param allowStale true to also accept an entry older than CACHE_TTL_MS (used only when the live
-     *                   request failed, where an old result beats no result)
+     * @param allowStale true to also accept an entry that is not final yet (used only to show something while
+     *                   the live request runs or after it failed). A stale MISSING is never returned: showing
+     *                   "not calculated" from an old guess would be misleading.
      * @return the cached day, or null if there is none, it is from another server / an old cache version,
-     *         it is not a CALCULATED result (entries written by older builds could be MISSING), or it expired
+     *         or it is not final yet (fetched while the day was still current)
      */
     @Nullable
     private DaySummary readCachedDay(LocalDate day, boolean allowStale) {
@@ -889,9 +835,11 @@ public class ExposureOverviewViewModel extends ViewModel {
             if (root.optInt("v", 0) != CACHE_VERSION) return null;
             if (!host.equals(root.optString("host", ""))) return null;
             DayStatus status = DayStatus.valueOf(root.optString("status", DayStatus.MISSING.name()));
-            if (status != DayStatus.CALCULATED) return null;
-            long age = System.currentTimeMillis() - root.optLong("fetchedAt", 0L);
-            if (!allowStale && age > CACHE_TTL_MS) return null;
+            if (status != DayStatus.CALCULATED && status != DayStatus.MISSING) return null;
+            if (allowStale && status != DayStatus.CALCULATED) return null;
+            long fetchedAt = root.optLong("fetchedAt", 0L);
+            long dayEnd = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            if (!allowStale && fetchedAt < dayEnd + FINALISATION_GRACE_MS) return null;
 
             int count = root.optInt("count", 0);
             JSONArray cfgArr = root.optJSONArray("configs");
@@ -914,6 +862,7 @@ public class ExposureOverviewViewModel extends ViewModel {
                             obj.optInt("segmentCount", count)));
                 }
             }
+            if (status == DayStatus.MISSING) return new DaySummary(day, status, 0, new ArrayList<>());
             if (configs.isEmpty()) return null;   // a CALCULATED day always has at least one config
             return new DaySummary(day, status, count, configs);
         } catch (Exception e) {

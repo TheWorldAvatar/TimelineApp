@@ -26,7 +26,7 @@ import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
  */
 public class AutoTripRunner implements DefaultLifecycleObserver {
 
-    public static final long INTERVAL_MS = 5 * 60 * 1000L;
+    public static final long INTERVAL_MS = 10 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final TripAgentViewModel tripAgentViewModel;

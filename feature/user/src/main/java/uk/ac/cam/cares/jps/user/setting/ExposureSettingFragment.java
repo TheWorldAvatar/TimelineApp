@@ -4,7 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -13,13 +13,18 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 
+import com.google.android.material.checkbox.MaterialCheckBox;
+
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import dagger.hilt.android.AndroidEntryPoint;
-import uk.ac.cam.cares.jps.model.ExposureDataset;
+import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureSettingBinding;
 
@@ -32,37 +37,9 @@ public class ExposureSettingFragment extends Fragment {
 
     private FragmentExposureSettingBinding binding;
     private AppPreferenceViewModel appPreferenceViewModel;
-    private ExposureDataset selectedDataset;
-    private CalcType selectedCalcType;
     private String pendingCalcDate;
-
-    private enum CalcType {
-        TRAJECTORY_COUNT("Trajectory Count", "TrajectoryCount"),
-        TRAJECTORY_AREA("Trajectory Area", "TrajectoryArea"),
-        TRAJECTORY_AREA_WEIGHTED_SUM("Trajectory Area Weighted Sum", "TrajectoryAreaWeightedSum"),
-        TRAJECTORY_RASTER_AVERAGE("Trajectory Raster Average", "TrajectoryRasterAverage"),
-        TRAJECTORY_RASTER_AREA("Trajectory Raster Area", "TrajectoryRasterArea");
-
-        private final String label;
-        private final String value;
-
-        CalcType(String label, String value) {
-            this.label = label;
-            this.value = value;
-        }
-
-        String getValue() { return value; }
-
-        static CalcType fromValue(String value) {
-            for (CalcType c : values()) {
-                if (c.value.equals(value)) return c;
-            }
-            return null;
-        }
-
-        @Override
-        public String toString() { return label; }
-    }
+    private final Map<String, MaterialCheckBox> checkBoxesById = new LinkedHashMap<>();
+    private boolean hasUserEditedSelection = false;
 
     @Nullable
     @Override
@@ -82,89 +59,44 @@ public class ExposureSettingFragment extends Fragment {
                 LocalDate date = LocalDate.parse(pendingCalcDate);
                 String formatted = date.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()));
                 binding.btnSave.setText("Save & Calculate (" + formatted + ")");
+                binding.tvPendingCalcBanner.setText("Calculating for " + formatted);
+                binding.tvPendingCalcBanner.setVisibility(View.VISIBLE);
             } catch (Exception ignored) {
                 binding.btnSave.setText("Save & Calculate");
             }
         }
 
-        appPreferenceViewModel.getAvailableDatasets().observe(getViewLifecycleOwner(), datasets -> {
-            ArrayAdapter<ExposureDataset> adapter = new ArrayAdapter<>(
-                    requireContext(), android.R.layout.simple_list_item_1, datasets);
-            binding.inputDataset.setAdapter(adapter);
-            restoreDatasetSelection();
-        });
+        buildChecklistRows();
 
-        binding.inputDataset.setOnItemClickListener((parent, v, position, id) ->
-                selectedDataset = (ExposureDataset) parent.getItemAtPosition(position));
-
-        ArrayAdapter<CalcType> calcTypeAdapter = new ArrayAdapter<>(
-                requireContext(),
-                android.R.layout.simple_list_item_1,
-                CalcType.values()
-        );
-        binding.inputCalcType.setAdapter(calcTypeAdapter);
-        binding.inputCalcType.setOnItemClickListener((parent, v, position, id) ->
-                selectedCalcType = (CalcType) parent.getItemAtPosition(position));
-
-        appPreferenceViewModel.getExposureDataset().observe(getViewLifecycleOwner(),
-                v -> restoreDatasetSelection());
-
-        appPreferenceViewModel.getExposureCalcType().observe(getViewLifecycleOwner(), v -> {
-            if (v != null && !v.isEmpty() && binding.inputCalcType.getText().toString().isEmpty()) {
-                CalcType c = CalcType.fromValue(v);
-                if (c != null) {
-                    selectedCalcType = c;
-                    binding.inputCalcType.setText(c.toString(), false);
-                } else {
-                    binding.inputCalcType.setText(v, false);
+        appPreferenceViewModel.getSelectedExposurePresetIds().observe(getViewLifecycleOwner(), savedIds -> {
+            if (binding == null || hasUserEditedSelection) return;
+            List<ExposureCalculationPreset> activePresets = ExposureCalculationPreset.fromIds(savedIds);
+            for (MaterialCheckBox cb : checkBoxesById.values()) {
+                cb.setChecked(false);
+            }
+            for (ExposureCalculationPreset preset : activePresets) {
+                MaterialCheckBox cb = checkBoxesById.get(preset.getId());
+                if (cb != null) {
+                    cb.setChecked(true);
                 }
             }
         });
 
-        appPreferenceViewModel.getExposureDistance().observe(getViewLifecycleOwner(), v -> {
-            if (v != null && !v.isEmpty() && binding.inputDistance.getText().toString().isEmpty()) {
-                binding.inputDistance.setText(v);
-            }
-        });
-
         appPreferenceViewModel.loadExposureParams();
-        appPreferenceViewModel.loadAvailableDatasets();
 
         binding.exposureTopAppbar.setNavigationOnClickListener(v ->
                 requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
         binding.btnSave.setOnClickListener(v -> {
-            if (selectedDataset == null) {
-                binding.inputDatasetLayout.setError("Please select a dataset from the list");
-                Toast.makeText(requireContext(), "Please select a dataset from the list", Toast.LENGTH_SHORT).show();
+            List<String> selectedIds = collectCheckedIds();
+            if (selectedIds.isEmpty()) {
+                binding.tvSelectionError.setVisibility(View.VISIBLE);
+                Toast.makeText(requireContext(), "Please select at least one calculation", Toast.LENGTH_SHORT).show();
                 return;
             }
-            binding.inputDatasetLayout.setError(null);
+            binding.tvSelectionError.setVisibility(View.GONE);
 
-            String distanceText = binding.inputDistance.getText().toString().trim();
-            double distanceValue;
-            try {
-                distanceValue = Double.parseDouble(distanceText);
-            } catch (NumberFormatException e) {
-                binding.inputDistanceLayout.setError("Enter a valid distance");
-                Toast.makeText(requireContext(), "Enter a valid distance", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (distanceValue <= 0) {
-                binding.inputDistanceLayout.setError("Distance must be greater than 0");
-                Toast.makeText(requireContext(), "Distance must be greater than 0", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            binding.inputDistanceLayout.setError(null);
-
-            String calcTypeValue = selectedCalcType != null
-                    ? selectedCalcType.getValue()
-                    : binding.inputCalcType.getText().toString();
-
-            appPreferenceViewModel.setExposureDataset(selectedDataset.getIri());
-            appPreferenceViewModel.setExposureDatasetTableName(selectedDataset.getDerivedTableName());
-            appPreferenceViewModel.setExposureCalcType(calcTypeValue);
-            appPreferenceViewModel.setExposureDistance(distanceText);
+            appPreferenceViewModel.setSelectedExposurePresetIds(selectedIds);
 
             if (pendingCalcDate != null && !pendingCalcDate.isEmpty()) {
                 Bundle result = new Bundle();
@@ -178,23 +110,45 @@ public class ExposureSettingFragment extends Fragment {
         });
     }
 
-    private void restoreDatasetSelection() {
-        if (binding == null || selectedDataset != null) return;
-        List<ExposureDataset> datasets = appPreferenceViewModel.getAvailableDatasets().getValue();
-        String savedIri = appPreferenceViewModel.getExposureDataset().getValue();
-        if (datasets == null || datasets.isEmpty() || savedIri == null || savedIri.isEmpty()) return;
-        for (ExposureDataset d : datasets) {
-            if (d.getIri().equals(savedIri)) {
-                selectedDataset = d;
-                binding.inputDataset.setText(d.getLabel(), false);
-                return;
+    private void buildChecklistRows() {
+        checkBoxesById.clear();
+        binding.checklistContainer.removeAllViews();
+
+        int verticalPadding = Math.round(6 * getResources().getDisplayMetrics().density);
+        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
+            MaterialCheckBox checkBox = new MaterialCheckBox(requireContext());
+            checkBox.setText(preset.getDisplayName());
+            checkBox.setTextSize(15f);
+            checkBox.setPadding(checkBox.getPaddingLeft(), verticalPadding, checkBox.getPaddingRight(), verticalPadding);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            checkBox.setLayoutParams(lp);
+            checkBox.setOnClickListener(v -> {
+                hasUserEditedSelection = true;
+                binding.tvSelectionError.setVisibility(View.GONE);
+            });
+
+            binding.checklistContainer.addView(checkBox);
+            checkBoxesById.put(preset.getId(), checkBox);
+        }
+    }
+
+    private List<String> collectCheckedIds() {
+        List<String> ids = new ArrayList<>();
+        for (Map.Entry<String, MaterialCheckBox> entry : checkBoxesById.entrySet()) {
+            if (entry.getValue().isChecked()) {
+                ids.add(entry.getKey());
             }
         }
+        return ids;
     }
 
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        checkBoxesById.clear();
         binding = null;
     }
 }
