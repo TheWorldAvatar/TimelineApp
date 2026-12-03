@@ -58,12 +58,13 @@ public class ExposureFeatureInfoNetworkSource {
         // Was 10 s timeout with 2 automatic retries. The agent keeps working on a request after the app gives up
         // on it, so every retry started another full copy of the same heavy query set on the server (3 days at
         // a time x 3 attempts), which made the stack's SPARQL endpoints return errors. Now: one attempt, with a
-        // timeout just under Cloudflare's 100 s limit. The callers decide whether and how to try again.
+        // 5 min timeout. Requests go straight to the origin server (see origin_ip / OkHttpStack in the utils
+        // module), so Cloudflare's 100 s limit no longer applies. The callers decide whether and how to try again.
         request.setRetryPolicy(new DefaultRetryPolicy(TIMELINE_TIMEOUT_MS, 0, DefaultRetryPolicy.DEFAULT_BACKOFF_MULT));
         requestQueue.add(request);
     }
 
-    private static final int TIMELINE_TIMEOUT_MS = 90_000;
+    private static final int TIMELINE_TIMEOUT_MS = 300_000;
 
     /** Adds "HTTP <status>: <start of body>" to the error so logs show why the agent failed. */
     private static VolleyError describeError(VolleyError error) {
