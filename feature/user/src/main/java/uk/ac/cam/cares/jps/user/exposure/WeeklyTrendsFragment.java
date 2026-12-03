@@ -39,6 +39,7 @@ import uk.ac.cam.cares.jps.user.databinding.ItemWeeklyDayRowBinding;
 import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.AggregationMode;
 import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.DayExposure;
 import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.DayMetricValue;
+import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.TimeWindow;
 import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.WeekPoint;
 
 @AndroidEntryPoint
@@ -91,15 +92,16 @@ public class WeeklyTrendsFragment extends Fragment {
 
         binding.windowToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
-            if (checkedId == R.id.btn_window_6w) viewModel.setWeekWindow(6);
-            else if (checkedId == R.id.btn_window_24w) viewModel.setWeekWindow(24);
-            else viewModel.setWeekWindow(12);
+            if (checkedId == R.id.btn_window_6m) viewModel.setTimeWindow(TimeWindow.SIX_MONTHS);
+            else if (checkedId == R.id.btn_window_1y) viewModel.setTimeWindow(TimeWindow.ONE_YEAR);
+            else viewModel.setTimeWindow(TimeWindow.ONE_MONTH);
         });
 
         binding.aggToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
             if (checkedId == R.id.btn_agg_total) viewModel.setAggregation(AggregationMode.TOTAL);
-            else if (checkedId == R.id.btn_agg_peak) viewModel.setAggregation(AggregationMode.PEAK);
+            else if (checkedId == R.id.btn_agg_min) viewModel.setAggregation(AggregationMode.MIN);
+            else if (checkedId == R.id.btn_agg_max) viewModel.setAggregation(AggregationMode.MAX);
             else viewModel.setAggregation(AggregationMode.MEAN);
         });
 
@@ -126,8 +128,11 @@ public class WeeklyTrendsFragment extends Fragment {
             renderSelectedWeekDetails(index, point);
         });
 
-        viewModel.isLoading.observe(getViewLifecycleOwner(), loading ->
-                binding.progressTrends.setVisibility(Boolean.TRUE.equals(loading) ? View.VISIBLE : View.GONE));
+        viewModel.isLoading.observe(getViewLifecycleOwner(), loading -> {
+            boolean isLoading = Boolean.TRUE.equals(loading);
+            binding.progressTrends.setVisibility(isLoading ? View.VISIBLE : View.GONE);
+            updateEmptyState(isLoading, currentPoints.isEmpty());
+        });
         viewModel.error.observe(getViewLifecycleOwner(), err -> {
             if (err != null && !err.isEmpty()) {
                 Toast.makeText(requireContext(), err, Toast.LENGTH_SHORT).show();
@@ -135,6 +140,8 @@ public class WeeklyTrendsFragment extends Fragment {
         });
 
         viewModel.datasets.observe(getViewLifecycleOwner(), this::renderDatasetChips);
+        viewModel.selectedDataset.observe(getViewLifecycleOwner(),
+                ds -> renderDatasetChips(viewModel.datasets.getValue()));
         viewModel.calcTypes.observe(getViewLifecycleOwner(), cts -> {
             updateMetricBufferTriggerText();
             if (activeSheetBinding != null) renderSheetCalcTypes(activeSheetBinding, cts);
@@ -156,8 +163,9 @@ public class WeeklyTrendsFragment extends Fragment {
         if (viewModel != null) viewModel.refreshIfInvalidated();
     }
 
-    private void renderDatasetChips(List<String> datasets) {
+    private void renderDatasetChips(@Nullable List<String> datasets) {
         binding.trendsDatasetChips.removeAllViews();
+        if (datasets == null) return;
         String active = viewModel.selectedDataset.getValue();
         for (String ds : datasets) {
             Chip chip = new Chip(requireContext());
@@ -232,17 +240,36 @@ public class WeeklyTrendsFragment extends Fragment {
         }
     }
 
-    private void renderChart(List<WeekPoint> points) {
-        currentPoints = points != null ? points : Collections.emptyList();
-        boolean empty = currentPoints.isEmpty();
-
-        binding.tvTrendsEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+    private void updateEmptyState(boolean loading, boolean empty) {
+        binding.tvTrendsEmpty.setVisibility((!loading && empty) ? View.VISIBLE : View.GONE);
         binding.chartCard.setVisibility(empty ? View.GONE : View.VISIBLE);
         binding.periodSummaryStrip.setVisibility(empty ? View.GONE : View.VISIBLE);
         binding.weekBreakdownCard.setVisibility(empty ? View.GONE : View.VISIBLE);
-        if (empty) return;
+    }
 
-        selectedWeekIdx = currentPoints.size() - 1;
+    private void renderChart(List<WeekPoint> points) {
+        String previousWeekKey = (selectedWeekIdx >= 0 && selectedWeekIdx < currentPoints.size())
+                ? currentPoints.get(selectedWeekIdx).weekKey
+                : null;
+        currentPoints = points != null ? points : Collections.emptyList();
+        boolean empty = currentPoints.isEmpty();
+
+        updateEmptyState(Boolean.TRUE.equals(viewModel.isLoading.getValue()), empty);
+        if (empty) {
+            selectedWeekIdx = -1;
+            return;
+        }
+
+        int preservedIdx = -1;
+        if (previousWeekKey != null) {
+            for (int i = 0; i < currentPoints.size(); i++) {
+                if (previousWeekKey.equals(currentPoints.get(i).weekKey)) {
+                    preservedIdx = i;
+                    break;
+                }
+            }
+        }
+        selectedWeekIdx = preservedIdx >= 0 ? preservedIdx : (currentPoints.size() - 1);
         expandedDayDate = null;
         pushChartState();
         renderPeriodSummaryStrip(currentPoints);
@@ -258,12 +285,22 @@ public class WeeklyTrendsFragment extends Fragment {
 
     private void pushChartState() {
         if (currentPoints.isEmpty()) return;
-        boolean showBand = viewModel.aggregation.getValue() == AggregationMode.MEAN;
-        binding.weeklyTrendChart.setData(currentPoints, selectedWeekIdx, showBand, barMode);
-
         AggregationMode mode = viewModel.aggregation.getValue();
-        String aggText = mode == AggregationMode.TOTAL ? "Sum"
-                : (mode == AggregationMode.PEAK ? "Peak" : "Mean");
+        boolean showBand = mode == null || mode == AggregationMode.MEAN;
+        boolean useDailyRangeScale = mode != AggregationMode.TOTAL;
+        binding.weeklyTrendChart.setData(
+                currentPoints, selectedWeekIdx, showBand, barMode, useDailyRangeScale);
+
+        String aggText;
+        if (mode == AggregationMode.TOTAL) {
+            aggText = "Sum";
+        } else if (mode == AggregationMode.MIN) {
+            aggText = "Min";
+        } else if (mode == AggregationMode.MAX) {
+            aggText = "Max";
+        } else {
+            aggText = "Mean";
+        }
         binding.tvLegendAgg.setText(aggText);
         binding.legendBandGroup.setVisibility((showBand && !barMode) ? View.VISIBLE : View.GONE);
     }
@@ -279,8 +316,10 @@ public class WeeklyTrendsFragment extends Fragment {
         }
         double avg = sum / points.size();
         String unitSuffix = points.get(0).unit.isEmpty() ? "" : " " + points.get(0).unit;
+        TimeWindow window = viewModel.timeWindow.getValue();
+        String windowLabel = window != null ? window.label : "1M";
 
-        binding.tvStatAvgLabel.setText(String.format(Locale.getDefault(), "%dW Avg", points.size()));
+        binding.tvStatAvgLabel.setText(windowLabel + " Avg");
         binding.tvStatAvgVal.setText(formatNumber(avg) + unitSuffix);
         binding.tvStatLowLabel.setText("Low · " + minPt.weekLabel);
         binding.tvStatLowVal.setText(formatNumber(minPt.displayValue) + unitSuffix);
@@ -308,7 +347,6 @@ public class WeeklyTrendsFragment extends Fragment {
 
         renderDeltaText(index, point);
 
-        // Stepper button enabled state
         boolean hasPrev = index > 0;
         boolean hasNext = index < currentPoints.size() - 1;
         binding.btnPrevWeek.setEnabled(hasPrev);
@@ -370,7 +408,6 @@ public class WeeklyTrendsFragment extends Fragment {
         String buf = viewModel.selectedBuffer.getValue();
         String unitSuffix = point.unit.isEmpty() ? "" : " " + point.unit;
 
-        // Mean of calculated days in this week for the comparison tick
         double weekMean = 0.0;
         double weekMin = Double.POSITIVE_INFINITY;
         double weekMax = Double.NEGATIVE_INFINITY;
@@ -443,7 +480,6 @@ public class WeeklyTrendsFragment extends Fragment {
                 row.dayBarMeanTick.setTranslationX((float) (trackW * meanRatio));
             });
 
-            // % difference vs weekly mean
             if (Math.abs(weekMean) > 1e-6) {
                 double diffPct = ((val.value - weekMean) / Math.abs(weekMean)) * 100.0;
                 if (Math.abs(diffPct) < 2.0) {
@@ -459,7 +495,6 @@ public class WeeklyTrendsFragment extends Fragment {
                 row.tvDayDelta.setText("");
             }
 
-            // Expandable buffer sensitivity breakdown
             boolean isExpanded = date.equals(expandedDayDate);
             row.dayBuffersExpanded.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
             row.ivDayExpand.setRotation(isExpanded ? 180f : 0f);

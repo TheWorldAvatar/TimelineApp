@@ -36,7 +36,11 @@ public class WeeklyTrendChartView extends View {
     private int selectedIndex = -1;
     private boolean showRangeBand = true;
     private boolean barMode = false;
+    private boolean useDailyRangeScale = true;
     private OnWeekSelectedListener listener;
+
+    private float currentPadLeft = 0f;
+    private float currentPadRight = 0f;
 
     private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint axisTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -84,6 +88,9 @@ public class WeeklyTrendChartView extends View {
                 this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
         int outlineColor = MaterialColors.getColor(
                 this, com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
+
+        currentPadLeft = dp(44f);
+        currentPadRight = dp(16f);
 
         gridPaint.setColor(outlineColor);
         gridPaint.setAlpha(110);
@@ -134,10 +141,16 @@ public class WeeklyTrendChartView extends View {
 
     public void setData(List<WeekPoint> newPoints, int newSelectedIndex,
                         boolean showBand, boolean isBarMode) {
+        setData(newPoints, newSelectedIndex, showBand, isBarMode, showBand);
+    }
+
+    public void setData(List<WeekPoint> newPoints, int newSelectedIndex,
+                        boolean showBand, boolean isBarMode, boolean dailyRangeScale) {
         this.points = newPoints != null ? newPoints : Collections.emptyList();
         this.selectedIndex = newSelectedIndex;
         this.showRangeBand = showBand && !isBarMode;
         this.barMode = isBarMode;
+        this.useDailyRangeScale = dailyRangeScale;
         invalidate();
     }
 
@@ -150,33 +163,44 @@ public class WeeklyTrendChartView extends View {
         super.onDraw(canvas);
         if (points.isEmpty()) return;
 
-        float padLeft = dp(44f);
-        float padRight = dp(12f);
-        float padTop = dp(20f);
-        float padBottom = dp(26f);
-
-        float plotW = Math.max(1f, getWidth() - padLeft - padRight);
-        float plotH = Math.max(1f, getHeight() - padTop - padBottom);
-
         double rawMin = Double.MAX_VALUE;
         double rawMax = -Double.MAX_VALUE;
         double sum = 0.0;
         for (WeekPoint p : points) {
             sum += p.displayValue;
-            rawMin = Math.min(rawMin, showRangeBand ? p.minValue : p.displayValue);
-            rawMax = Math.max(rawMax, showRangeBand ? p.maxValue : p.displayValue);
+            double lo = (useDailyRangeScale || showRangeBand)
+                    ? Math.min(p.displayValue, p.minValue)
+                    : p.displayValue;
+            double hi = (useDailyRangeScale || showRangeBand)
+                    ? Math.max(p.displayValue, p.maxValue)
+                    : p.displayValue;
+            rawMin = Math.min(rawMin, lo);
+            rawMax = Math.max(rawMax, hi);
         }
         double periodAvg = sum / points.size();
 
-        if (rawMin == rawMax) {
-            rawMin = rawMin < 0 ? rawMin - 1.0 : Math.max(0.0, rawMin - 1.0);
-            rawMax += 1.0;
+        double[] yBounds = computeNiceAxisBounds(rawMin, rawMax);
+        double yMin = yBounds[0];
+        double yMax = yBounds[1];
+        double step = yBounds[2];
+
+        String[] tickLabels = new String[4];
+        float maxLabelWidth = 0f;
+        for (int i = 0; i <= 3; i++) {
+            double val = yMin + i * step;
+            tickLabels[i] = formatTick(val);
+            maxLabelWidth = Math.max(maxLabelWidth, axisTextPaint.measureText(tickLabels[i]));
         }
-        double span = rawMax - rawMin;
-        double yMin = rawMin < 0
-                ? rawMin - span * 0.14
-                : (barMode ? 0.0 : Math.max(0.0, rawMin - span * 0.14));
-        double yMax = rawMax + span * 0.18;
+
+        float padLeft = Math.min(getWidth() * 0.42f, Math.max(dp(44f), maxLabelWidth + dp(14f)));
+        float padRight = dp(16f);
+        float padTop = dp(20f);
+        float padBottom = dp(26f);
+        currentPadLeft = padLeft;
+        currentPadRight = padRight;
+
+        float plotW = Math.max(1f, getWidth() - padLeft - padRight);
+        float plotH = Math.max(1f, getHeight() - padTop - padBottom);
 
         // 4 horizontal gridlines + Y-axis labels
         axisTextPaint.setColor(mutedTextColor);
@@ -184,17 +208,17 @@ public class WeeklyTrendChartView extends View {
         for (int i = 0; i <= 3; i++) {
             float frac = i / 3f;
             float y = padTop + plotH - frac * plotH;
-            double val = yMin + frac * (yMax - yMin);
             canvas.drawLine(padLeft, y, padLeft + plotW, y, gridPaint);
-            canvas.drawText(formatTick(val), padLeft - dp(7f), y + dp(3.5f), axisTextPaint);
+            canvas.drawText(tickLabels[i], padLeft - dp(7f), y + dp(3.5f), axisTextPaint);
         }
 
         // Period average dashed baseline
         if (points.size() > 1) {
             float avgY = yFor(periodAvg, yMin, yMax, padTop, plotH);
             canvas.drawLine(padLeft, avgY, padLeft + plotW, avgY, baselinePaint);
+            float labelY = (avgY - dp(14f) < padTop) ? avgY + dp(12f) : avgY - dp(4f);
             canvas.drawText("Avg " + formatBaseline(periodAvg),
-                    padLeft + plotW, avgY - dp(4f), baselineTextPaint);
+                    padLeft + plotW, labelY, baselineTextPaint);
         }
 
         if (barMode) {
@@ -205,15 +229,62 @@ public class WeeklyTrendChartView extends View {
 
         // X-axis week labels
         axisTextPaint.setTextAlign(Paint.Align.CENTER);
-        int step = points.size() <= 6 ? 1 : Math.max(1, (int) Math.ceil(points.size() / 5.0));
+        int stepX = points.size() <= 6 ? 1 : Math.max(1, (int) Math.ceil(points.size() / 5.0));
         for (int i = 0; i < points.size(); i++) {
             boolean isSelected = (i == selectedIndex);
-            if (isSelected || i % step == 0 || i == points.size() - 1) {
+            if (isSelected || i % stepX == 0 || i == points.size() - 1) {
                 float x = xFor(i, padLeft, plotW);
                 axisTextPaint.setColor(isSelected ? primaryColor : mutedTextColor);
                 canvas.drawText(points.get(i).weekLabel, x, getHeight() - dp(6f), axisTextPaint);
             }
         }
+    }
+
+    private double[] computeNiceAxisBounds(double rawMin, double rawMax) {
+        if (!Double.isFinite(rawMin) || !Double.isFinite(rawMax)) {
+            return new double[]{0.0, 3.0, 1.0};
+        }
+        if (Math.abs(rawMax - rawMin) < 1e-9) {
+            if (Math.abs(rawMin) < 1e-9) {
+                return new double[]{0.0, 3.0, 1.0};
+            }
+            double pad = Math.max(1.0, Math.abs(rawMin) * 0.2);
+            rawMin = rawMin > 0 ? Math.max(0.0, rawMin - pad) : rawMin - pad;
+            rawMax += pad;
+        }
+
+        double span = rawMax - rawMin;
+        boolean anchorZero = rawMin >= 0.0 && rawMin <= rawMax * 0.4;
+        double anchorMin = anchorZero ? 0.0 : rawMin - span * 0.1;
+        double targetMax = rawMax + span * 0.1;
+
+        double step = niceStep((targetMax - anchorMin) / 3.0);
+        double yMin = anchorZero ? 0.0 : Math.floor(anchorMin / step) * step;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (yMin + 3.0 * step >= targetMax - 1e-9) break;
+            step = nextNiceStep(step);
+            yMin = anchorZero ? 0.0 : Math.floor(anchorMin / step) * step;
+        }
+        double yMax = yMin + 3.0 * step;
+        return new double[]{yMin, yMax, step};
+    }
+
+    private static double niceStep(double rawStep) {
+        if (rawStep <= 0.0 || !Double.isFinite(rawStep)) return 1.0;
+        double exp = Math.floor(Math.log10(rawStep));
+        double pow10 = Math.pow(10.0, exp);
+        double frac = rawStep / pow10;
+        double niceFrac;
+        if (frac <= 1.0) niceFrac = 1.0;
+        else if (frac <= 2.0) niceFrac = 2.0;
+        else if (frac <= 2.5) niceFrac = 2.5;
+        else if (frac <= 5.0) niceFrac = 5.0;
+        else niceFrac = 10.0;
+        return niceFrac * pow10;
+    }
+
+    private static double nextNiceStep(double step) {
+        return niceStep(step * 1.15);
     }
 
     private void drawLineChart(Canvas canvas, float padLeft, float padTop, float plotW, float plotH,
@@ -223,7 +294,6 @@ public class WeeklyTrendChartView extends View {
         float[] ys = new float[n];
         float[] minYs = new float[n];
         float[] maxYs = new float[n];
-
         for (int i = 0; i < n; i++) {
             xs[i] = xFor(i, padLeft, plotW);
             ys[i] = yFor(points.get(i).displayValue, yMin, yMax, padTop, plotH);
@@ -249,13 +319,11 @@ public class WeeklyTrendChartView extends View {
         // Smooth monotone primary curve + gradient area fill
         linePath.reset();
         buildMonotonePath(linePath, xs, ys, false);
-
         if (n > 1) {
             areaPath.set(linePath);
             areaPath.lineTo(xs[n - 1], padTop + plotH);
             areaPath.lineTo(xs[0], padTop + plotH);
             areaPath.close();
-
             int startAlpha = Color.argb(65, Color.red(primaryColor),
                     Color.green(primaryColor), Color.blue(primaryColor));
             int endAlpha = Color.argb(4, Color.red(primaryColor),
@@ -264,7 +332,6 @@ public class WeeklyTrendChartView extends View {
                     startAlpha, endAlpha, Shader.TileMode.CLAMP));
             canvas.drawPath(areaPath, fillPaint);
         }
-
         canvas.drawPath(linePath, linePaint);
 
         // Crosshair on selected week
@@ -296,7 +363,8 @@ public class WeeklyTrendChartView extends View {
 
         for (int i = 0; i < n; i++) {
             float cx = xFor(i, padLeft, plotW);
-            float top = Math.min(bottom - dp(3f), yFor(points.get(i).displayValue, yMin, yMax, padTop, plotH));
+            float top = Math.min(bottom - dp(3f),
+                    yFor(points.get(i).displayValue, yMin, yMax, padTop, plotH));
             boolean isSelected = (i == selectedIndex);
             barPaint.setColor(primaryColor);
             barPaint.setAlpha(isSelected ? 242 : 88);
@@ -355,11 +423,9 @@ public class WeeklyTrendChartView extends View {
         if (points.isEmpty()) return super.onTouchEvent(event);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-            float padLeft = dp(44f);
-            float padRight = dp(12f);
-            float plotW = Math.max(1f, getWidth() - padLeft - padRight);
-            float rel = Math.max(0f, Math.min(1f, (event.getX() - padLeft) / plotW));
-            int idx = points.size() == 1 ? 0 : Math.round(rel * (points.size() - 1));
+            float plotW = Math.max(1f, getWidth() - currentPadLeft - currentPadRight);
+            float rel = Math.max(0f, Math.min(0.9999f, (event.getX() - currentPadLeft) / plotW));
+            int idx = points.size() == 1 ? 0 : Math.min(points.size() - 1, (int) (rel * points.size()));
             if (idx != selectedIndex) {
                 selectedIndex = idx;
                 invalidate();
@@ -372,12 +438,8 @@ public class WeeklyTrendChartView extends View {
     }
 
     private float xFor(int idx, float padLeft, float plotW) {
-        if (barMode) {
-            float slotW = plotW / Math.max(1, points.size());
-            return padLeft + idx * slotW + slotW / 2f;
-        }
-        if (points.size() <= 1) return padLeft + plotW / 2f;
-        return padLeft + (idx / (float) (points.size() - 1)) * plotW;
+        float slotW = plotW / Math.max(1, points.size());
+        return padLeft + idx * slotW + slotW / 2f;
     }
 
     private float yFor(double val, double yMin, double yMax, float padTop, float plotH) {
@@ -386,13 +448,25 @@ public class WeeklyTrendChartView extends View {
     }
 
     private String formatTick(double val) {
-        if (Math.abs(val) >= 1000) return String.format(Locale.getDefault(), "%.1fk", val / 1000.0);
-        if (Math.abs(val) >= 100) return String.format(Locale.getDefault(), "%.0f", val);
-        if (Math.abs(val) >= 10) return String.format(Locale.getDefault(), "%.1f", val);
-        return String.format(Locale.getDefault(), "%.2f", val);
+        if (Math.abs(val) < 1e-9) return "0";
+        double abs = Math.abs(val);
+        if (abs >= 1_000_000_000.0) return formatCompact(val / 1_000_000_000.0, "B");
+        if (abs >= 1_000_000.0) return formatCompact(val / 1_000_000.0, "M");
+        if (abs >= 1_000.0) return formatCompact(val / 1_000.0, "k");
+        if (abs >= 100.0) return String.format(Locale.getDefault(), "%.0f", val);
+        if (abs >= 10.0) return new DecimalFormat("0.#").format(val);
+        return new DecimalFormat("0.##").format(val);
+    }
+
+    private static String formatCompact(double scaled, String suffix) {
+        double abs = Math.abs(scaled);
+        if (abs >= 100.0) return new DecimalFormat("0").format(scaled) + suffix;
+        if (abs >= 10.0) return new DecimalFormat("0.#").format(scaled) + suffix;
+        return new DecimalFormat("0.##").format(scaled) + suffix;
     }
 
     private String formatBaseline(double val) {
+        if (Math.abs(val) >= 10_000.0) return formatTick(val);
         return Math.abs(val) < 10.0
                 ? new DecimalFormat("0.##").format(val)
                 : new DecimalFormat("#,##0.#").format(val);

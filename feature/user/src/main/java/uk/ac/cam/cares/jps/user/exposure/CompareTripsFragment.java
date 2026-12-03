@@ -90,6 +90,7 @@ public class CompareTripsFragment extends Fragment {
         binding.btnOpenTripPicker.setOnClickListener(openPicker);
         binding.btnAddTripInline.setOnClickListener(openPicker);
         binding.btnEmptySelectTrips.setOnClickListener(openPicker);
+        binding.btnRefreshCompare.setOnClickListener(v -> viewModel.refreshSelectedTrips());
 
         viewModel.selectedTrips.observe(getViewLifecycleOwner(), trips -> renderAll());
         viewModel.datasets.observe(getViewLifecycleOwner(), datasets -> renderDatasetChips());

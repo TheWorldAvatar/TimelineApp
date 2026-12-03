@@ -187,15 +187,16 @@ public class ExposureCalculationAgentRepository {
         SharedPreferences.Editor compareEd = comparePrefs.edit();
         SharedPreferences.Editor trajEd = trajPrefs.edit();
 
+        long now = System.currentTimeMillis();
         int guard = 0;
         for (LocalDate d = startDate; !d.isAfter(endDate) && guard < 31; d = d.plusDays(1), guard++) {
             String key = d.toString();
             overviewEd.remove(key);
             compareEd.remove(key);
+            compareEd.putLong("__calc_ms|" + key, now);
             trajEd.remove("day|" + key);
         }
 
-        long now = System.currentTimeMillis();
         overviewEd.putLong("__last_calc_ms", now).apply();
         compareEd.putLong("__last_calc_ms", now).apply();
         trajEd.apply();

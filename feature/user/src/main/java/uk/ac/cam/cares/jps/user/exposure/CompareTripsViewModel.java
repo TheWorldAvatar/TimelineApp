@@ -361,9 +361,19 @@ public class CompareTripsViewModel extends ViewModel {
     // Session-by-session fetch state for selected dates
     private final Map<LocalDate, DayTrajectoryInfo> trajectoryCacheByDay = new ConcurrentHashMap<>();
     private final Map<LocalDate, List<MetricEntry>> dayMetricsCache = new ConcurrentHashMap<>();
+    private final Map<LocalDate, Long> dayLoadedAtMs = new ConcurrentHashMap<>();
     private final Queue<LocalDate> sessionDayQueue = new ArrayDeque<>();
     private final Set<LocalDate> activeOrQueuedSessionDays = new HashSet<>();
     private boolean sessionWorkerRunning = false;
+    private boolean userPickedDataset = false;
+    private boolean userPickedBuffer = false;
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener cacheListener =
+            (prefs, key) -> {
+                if ("__last_calc_ms".equals(key)) {
+                    mainHandler.post(this::refreshIfInvalidated);
+                }
+            };
 
     @Inject
     CompareTripsViewModel(
@@ -376,6 +386,13 @@ public class CompareTripsViewModel extends ViewModel {
         this.trajectoryRepository = trajectoryRepository;
         this.exposureCachePrefs = context.getSharedPreferences(PREFS_EXPOSURE_CACHE, Context.MODE_PRIVATE);
         this.trajMetaCachePrefs = context.getSharedPreferences(PREFS_TRAJ_META_CACHE, Context.MODE_PRIVATE);
+        this.exposureCachePrefs.registerOnSharedPreferenceChangeListener(cacheListener);
+    }
+
+    @Override
+    protected void onCleared() {
+        exposureCachePrefs.unregisterOnSharedPreferenceChangeListener(cacheListener);
+        super.onCleared();
     }
 
     public void initIfNeeded() {
@@ -383,36 +400,60 @@ public class CompareTripsViewModel extends ViewModel {
         loadDatesAndInitialMonth();
     }
 
+    private boolean isDayInvalidated(LocalDate day) {
+        long calcMs = exposureCachePrefs.getLong("__calc_ms|" + day, 0L);
+        long loadedMs = dayLoadedAtMs.getOrDefault(day,
+                exposureCachePrefs.getLong("__loaded_ms|" + day, 0L));
+        if (calcMs > loadedMs) return true;
+        return !exposureCachePrefs.contains(day.toString())
+                && exposureCachePrefs.getLong("__last_calc_ms", 0L) > lastLoadedCalcMs;
+    }
+
     public void refreshIfInvalidated() {
         if (cachedTrajectoryDates == null) return;
         long latestCalcMs = exposureCachePrefs.getLong("__last_calc_ms", 0L);
-        if (latestCalcMs > lastLoadedCalcMs) {
-            // Clear in-memory caches for any dates whose SharedPreferences entries were invalidated
-            List<ComparableTrip> currentSel = new ArrayList<>(nonNull(_selectedTrips.getValue()));
-            boolean selUpdated = false;
-            for (int i = 0; i < currentSel.size(); i++) {
-                ComparableTrip t = currentSel.get(i);
-                if (!exposureCachePrefs.contains(t.date.toString())) {
-                    dayMetricsCache.remove(t.date);
-                    trajectoryCacheByDay.remove(t.date);
-                    currentSel.set(i, new ComparableTrip(
-                            t.id, t.date, t.tripCount, t.sessionCount, t.title, t.dateLabel,
-                            t.durationLabel, t.distanceLabel, t.modeLabel,
-                            t.firstSegmentConfigs, Collections.emptyList(),
-                            true, 0, Math.max(1, t.sessionCount), null));
-                    selUpdated = true;
-                }
-            }
-            if (selUpdated) {
-                _selectedTrips.setValue(currentSel);
-                recomputeAvailableFilters(currentSel);
-                ensureSelectedDaysLoaded(false);
-            }
-            YearMonth current = _pickerMonth.getValue();
-            if (current != null) {
-                loadPickerMonth(current, false);
+        if (latestCalcMs <= lastLoadedCalcMs) return;
+
+        for (LocalDate d : new ArrayList<>(dayMetricsCache.keySet())) {
+            if (isDayInvalidated(d)) {
+                dayMetricsCache.remove(d);
+                trajectoryCacheByDay.remove(d);
+                dayLoadedAtMs.remove(d);
             }
         }
+        for (LocalDate d : new ArrayList<>(trajectoryCacheByDay.keySet())) {
+            if (isDayInvalidated(d)) {
+                trajectoryCacheByDay.remove(d);
+            }
+        }
+
+        List<ComparableTrip> currentSel = new ArrayList<>(nonNull(_selectedTrips.getValue()));
+        boolean selUpdated = false;
+        for (int i = 0; i < currentSel.size(); i++) {
+            ComparableTrip t = currentSel.get(i);
+            if (isDayInvalidated(t.date)) {
+                dayMetricsCache.remove(t.date);
+                trajectoryCacheByDay.remove(t.date);
+                dayLoadedAtMs.remove(t.date);
+                currentSel.set(i, new ComparableTrip(
+                        t.id, t.date, t.tripCount, t.sessionCount, t.title, t.dateLabel,
+                        t.durationLabel, t.distanceLabel, t.modeLabel,
+                        t.firstSegmentConfigs, Collections.emptyList(),
+                        true, 0, Math.max(1, t.sessionCount), null));
+                selUpdated = true;
+            }
+        }
+        if (selUpdated) {
+            _selectedTrips.setValue(currentSel);
+            recomputeAvailableFilters(currentSel);
+            ensureSelectedDaysLoaded(true);
+        }
+
+        YearMonth current = _pickerMonth.getValue();
+        if (current != null) {
+            loadPickerMonth(current, false);
+        }
+        lastLoadedCalcMs = latestCalcMs;
     }
 
     public void previousPickerMonth() {
@@ -449,10 +490,11 @@ public class CompareTripsViewModel extends ViewModel {
         if (!item.hasCalculations()) return;
 
         ComparableTrip toAdd = item;
-        List<MetricEntry> cachedMetrics = dayMetricsCache.get(item.date);
+        List<MetricEntry> cachedMetrics = isDayInvalidated(item.date) ? null : dayMetricsCache.get(item.date);
         if (cachedMetrics != null && !cachedMetrics.isEmpty()) {
             toAdd = item.withLoadedMetrics(cachedMetrics, item.sessionCount, null);
         } else {
+            dayMetricsCache.remove(item.date);
             toAdd = item.withSessionProgress(0, Math.max(1, item.sessionCount));
         }
 
@@ -467,6 +509,10 @@ public class CompareTripsViewModel extends ViewModel {
         int idx = indexOfTrip(current, id);
         if (idx >= 0) {
             current.remove(idx);
+            if (current.isEmpty()) {
+                userPickedDataset = false;
+                userPickedBuffer = false;
+            }
             _selectedTrips.setValue(current);
             recomputeAvailableFilters(current);
         }
@@ -494,14 +540,51 @@ public class CompareTripsViewModel extends ViewModel {
         enqueueSessionFetch(t.date);
     }
 
+    public void refreshSelectedTrips() {
+        List<ComparableTrip> current = new ArrayList<>(nonNull(_selectedTrips.getValue()));
+        if (current.isEmpty()) {
+            refreshPickerMonth();
+            return;
+        }
+
+        SharedPreferences.Editor expEd = exposureCachePrefs.edit();
+        SharedPreferences.Editor trajEd = trajMetaCachePrefs.edit();
+        List<LocalDate> toFetch = new ArrayList<>();
+
+        for (int i = 0; i < current.size(); i++) {
+            ComparableTrip t = current.get(i);
+            if (t.isLoadingMetrics) continue;
+            dayMetricsCache.remove(t.date);
+            trajectoryCacheByDay.remove(t.date);
+            dayLoadedAtMs.remove(t.date);
+            expEd.remove(t.date.toString()).remove("__loaded_ms|" + t.date);
+            trajEd.remove("day|" + t.date);
+            current.set(i, t.withSessionProgress(0, Math.max(1, t.sessionCount)));
+            toFetch.add(t.date);
+        }
+        expEd.apply();
+        trajEd.apply();
+
+        if (toFetch.isEmpty()) return;
+        lastLoadedCalcMs = exposureCachePrefs.getLong("__last_calc_ms", lastLoadedCalcMs);
+        _selectedTrips.setValue(current);
+        recomputeAvailableFilters(current);
+        for (LocalDate day : toFetch) {
+            enqueueSessionFetch(day);
+        }
+    }
+
     public void setDataset(String dataset) {
         if (dataset == null || dataset.equals(_selectedDataset.getValue())) return;
+        userPickedDataset = true;
+        userPickedBuffer = false;
         _selectedDataset.setValue(dataset);
         recomputeBuffersForActiveDataset(nonNull(_selectedTrips.getValue()), dataset);
     }
 
     public void setBuffer(String buffer) {
         if (buffer != null && !buffer.equals(_selectedBuffer.getValue())) {
+            userPickedBuffer = true;
             _selectedBuffer.setValue(buffer);
         }
     }
@@ -553,7 +636,7 @@ public class CompareTripsViewModel extends ViewModel {
 
         for (LocalDate day : trajectoryDays) {
             boolean isLatestDay = day.equals(latestRecordedDate);
-            if (!forceRefresh && !isLatestDay) {
+            if (!forceRefresh && !isLatestDay && !isDayInvalidated(day)) {
                 CachedPickerDay cached = readCachedPickerDay(day);
                 if (cached != null) {
                     trajectoryCacheByDay.put(day, cached.trajInfo);
@@ -709,9 +792,9 @@ public class CompareTripsViewModel extends ViewModel {
     private void ensureSelectedDaysLoaded(boolean forceRefresh) {
         List<ComparableTrip> current = nonNull(_selectedTrips.getValue());
         for (ComparableTrip trip : current) {
-            if (trip.hasLoadedMetrics() && !forceRefresh) continue;
+            if (trip.hasLoadedMetrics() && !forceRefresh && !isDayInvalidated(trip.date)) continue;
 
-            if (!forceRefresh && !trip.date.equals(latestRecordedDate)) {
+            if (!forceRefresh && !trip.date.equals(latestRecordedDate) && !isDayInvalidated(trip.date)) {
                 List<MetricEntry> mem = dayMetricsCache.get(trip.date);
                 if (mem != null && !mem.isEmpty()) {
                     applyLoadedMetricsToLists(trip.date, mem, trip.sessionCount, null);
@@ -886,11 +969,16 @@ public class CompareTripsViewModel extends ViewModel {
         String mergedJson = arr.toString();
         List<MetricEntry> aggregated = parseAggregatedMetricsFromTimelineJson(mergedJson);
 
+        long loadedNow = System.currentTimeMillis();
         if (failedSessions == 0 && !aggregated.isEmpty()) {
-            exposureCachePrefs.edit().putString(day.toString(), mergedJson).apply();
+            exposureCachePrefs.edit()
+                    .putString(day.toString(), mergedJson)
+                    .putLong("__loaded_ms|" + day, loadedNow)
+                    .apply();
         }
         if (!aggregated.isEmpty()) {
             dayMetricsCache.put(day, aggregated);
+            dayLoadedAtMs.put(day, loadedNow);
         }
 
         String partialNote = failedSessions > 0
@@ -1441,8 +1529,8 @@ public class CompareTripsViewModel extends ViewModel {
         _datasets.postValue(dsList);
 
         String activeDataset = _selectedDataset.getValue();
-        if (activeDataset == null || !dsList.contains(activeDataset)) {
-            activeDataset = dsList.isEmpty() ? null : dsList.get(0);
+        if (!userPickedDataset || activeDataset == null || !dsList.contains(activeDataset)) {
+            activeDataset = pickBestDefaultDataset(days, dsList);
             _selectedDataset.postValue(activeDataset);
         }
         recomputeBuffersForActiveDataset(days, activeDataset);
@@ -1468,9 +1556,101 @@ public class CompareTripsViewModel extends ViewModel {
         _buffers.postValue(bufferList);
 
         String activeBuffer = _selectedBuffer.getValue();
-        if (activeBuffer == null || !bufferList.contains(activeBuffer)) {
-            _selectedBuffer.postValue(bufferList.isEmpty() ? null : bufferList.get(0));
+        if (!userPickedBuffer || activeBuffer == null || !bufferList.contains(activeBuffer)) {
+            _selectedBuffer.postValue(pickBestDefaultBuffer(days, activeDataset, bufferList));
         }
+    }
+
+    @Nullable
+    private static String pickBestDefaultDataset(List<ComparableTrip> days, List<String> dsList) {
+        if (dsList.isEmpty()) return null;
+        String bestDs = dsList.get(0);
+        int bestHasNonGeom = -1;
+        int bestTrips = -1;
+        int bestNonGeomTrips = -1;
+
+        for (String ds : dsList) {
+            int tripsWithValid = 0;
+            int tripsWithNonGeom = 0;
+            for (ComparableTrip day : days) {
+                if (day.isLoadingMetrics) continue;
+                boolean hasValid = false;
+                boolean hasNonGeom = false;
+                for (MetricEntry m : day.metrics) {
+                    if (!m.dataset.equals(ds) || m.numericValue == null) continue;
+                    hasValid = true;
+                    if (!isGeometryOnlyCalcType(m.calcType)) {
+                        hasNonGeom = true;
+                    }
+                }
+                if (hasValid) tripsWithValid++;
+                if (hasNonGeom) tripsWithNonGeom++;
+            }
+            int nonGeomFlag = tripsWithNonGeom > 0 ? 1 : 0;
+            if (nonGeomFlag > bestHasNonGeom
+                    || (nonGeomFlag == bestHasNonGeom && tripsWithValid > bestTrips)
+                    || (nonGeomFlag == bestHasNonGeom && tripsWithValid == bestTrips && tripsWithNonGeom > bestNonGeomTrips)) {
+                bestDs = ds;
+                bestHasNonGeom = nonGeomFlag;
+                bestTrips = tripsWithValid;
+                bestNonGeomTrips = tripsWithNonGeom;
+            }
+        }
+        return bestDs;
+    }
+
+    @Nullable
+    private static String pickBestDefaultBuffer(List<ComparableTrip> days,
+                                                String activeDataset,
+                                                List<String> bufferList) {
+        if (bufferList.isEmpty()) return null;
+        String bestBuf = bufferList.get(0);
+        int bestHasNonGeom = -1;
+        int bestTrips = -1;
+        int bestNonGeomTrips = -1;
+        int bestDistinctNonGeom = -1;
+
+        for (String buf : bufferList) {
+            int tripsWithValid = 0;
+            int tripsWithNonGeom = 0;
+            Set<String> distinctNonGeom = new HashSet<>();
+            for (ComparableTrip day : days) {
+                if (day.isLoadingMetrics) continue;
+                boolean hasValid = false;
+                boolean hasNonGeom = false;
+                for (MetricEntry m : day.metrics) {
+                    if (!m.dataset.equals(activeDataset) || !m.buffer.equals(buf) || m.numericValue == null) {
+                        continue;
+                    }
+                    hasValid = true;
+                    if (!isGeometryOnlyCalcType(m.calcType)) {
+                        hasNonGeom = true;
+                        distinctNonGeom.add(m.calcType);
+                    }
+                }
+                if (hasValid) tripsWithValid++;
+                if (hasNonGeom) tripsWithNonGeom++;
+            }
+            int nonGeomFlag = tripsWithNonGeom > 0 ? 1 : 0;
+            if (nonGeomFlag > bestHasNonGeom
+                    || (nonGeomFlag == bestHasNonGeom && tripsWithValid > bestTrips)
+                    || (nonGeomFlag == bestHasNonGeom && tripsWithValid == bestTrips && tripsWithNonGeom > bestNonGeomTrips)
+                    || (nonGeomFlag == bestHasNonGeom && tripsWithValid == bestTrips
+                        && tripsWithNonGeom == bestNonGeomTrips && distinctNonGeom.size() > bestDistinctNonGeom)) {
+                bestBuf = buf;
+                bestHasNonGeom = nonGeomFlag;
+                bestTrips = tripsWithValid;
+                bestNonGeomTrips = tripsWithNonGeom;
+                bestDistinctNonGeom = distinctNonGeom.size();
+            }
+        }
+        return bestBuf;
+    }
+
+    private static boolean isGeometryOnlyCalcType(@Nullable String calcType) {
+        if (calcType == null) return false;
+        String norm = calcType.toLowerCase(Locale.ROOT).replaceAll("[\\s_]+", "");
+        return "trajectoryarea".equals(norm) || "trajectoryrasterarea".equals(norm);
     }
 
     private List<MetricEntry> parseGroupMetrics(JSONObject results) {

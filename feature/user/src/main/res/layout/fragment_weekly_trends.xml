@@ -123,25 +123,23 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3. Window (6W/12W/24W) & Aggregation (Mean/Sum/Peak) Row -->
+            <!-- 3. Window (1M/6M/1Y) & Aggregation (Mean/Sum/Min/Max) Controls -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
                 <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/window_toggle_group"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    app:checkedButton="@id/btn_window_12w"
+                    app:checkedButton="@id/btn_window_1m"
                     app:selectionRequired="true"
                     app:singleSelection="true">
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_window_6w"
+                        android:id="@+id/btn_window_1m"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
@@ -149,11 +147,11 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="4dp"
-                        android:text="6W"
+                        android:text="1M"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_window_12w"
+                        android:id="@+id/btn_window_6m"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
@@ -161,11 +159,11 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="4dp"
-                        android:text="12W"
+                        android:text="6M"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_window_24w"
+                        android:id="@+id/btn_window_1y"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
@@ -173,19 +171,15 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="4dp"
-                        android:text="24W"
+                        android:text="1Y"
                         android:textSize="11sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                <Space
-                    android:layout_width="8dp"
-                    android:layout_height="1dp" />
-
                 <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/agg_toggle_group"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
+                    android:layout_marginTop="8dp"
                     app:checkedButton="@id/btn_agg_mean"
                     app:selectionRequired="true"
                     app:singleSelection="true">
@@ -215,7 +209,7 @@
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_agg_peak"
+                        android:id="@+id/btn_agg_min"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="38dp"
@@ -223,7 +217,19 @@
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:paddingHorizontal="4dp"
-                        android:text="Peak"
+                        android:text="Min"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_agg_max"
+                        style="?attr/materialButtonOutlinedStyle"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:paddingHorizontal="4dp"
+                        android:text="Max"
                         android:textSize="11sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
             </LinearLayout>
@@ -465,18 +471,6 @@
                                 android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
-
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Scrub to inspect"
-                            android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -509,7 +503,7 @@
                             android:id="@+id/tv_stat_avg_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="12W Avg"
+                            android:text="1M Avg"
                             android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 

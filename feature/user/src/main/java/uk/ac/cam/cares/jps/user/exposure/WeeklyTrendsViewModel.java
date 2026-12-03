@@ -2,6 +2,9 @@ package uk.ac.cam.cares.jps.user.exposure;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
@@ -13,7 +16,9 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -23,6 +28,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -40,14 +47,23 @@ import dagger.hilt.android.lifecycle.HiltViewModel;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import uk.ac.cam.cares.jps.data.DatesWithTrajectoryRepository;
 import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
+import uk.ac.cam.cares.jps.data.TrajectoryRepository;
 import uk.ac.cam.cares.jps.model.YearMonthCompositeKey;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 @HiltViewModel
 public class WeeklyTrendsViewModel extends ViewModel {
 
-    private static final int MAX_CONCURRENT_REQUESTS = 3;
+    private static final String TAG = "WeeklyTrendsVM";
     private static final String PREFS_EXPOSURE_CACHE = "compare_trips_cache";
+    private static final String PREFS_TRAJ_META_CACHE = "compare_trips_traj_cache";
+    private static final int TRAJ_CACHE_SCHEMA_VERSION = 2;
+
+    private static final int MAX_CONCURRENT_REQUESTS = 1;
+    private static final int MAX_ATTEMPTS_PER_REQUEST = 2;
+    private static final long RETRY_BACKOFF_MS = 8_000L;
+    private static final long GAP_BETWEEN_SESSIONS_MS = 250L;
+    private static final long GAP_BETWEEN_DAYS_MS = 300L;
 
     private static final Pattern STRICT_DISTANCE_KEY =
             Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
@@ -56,8 +72,22 @@ public class WeeklyTrendsViewModel extends ViewModel {
             Pattern.compile("[-+]?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:[eE][-+]?\\d+)?");
     private static final Pattern TRAILING_INT = Pattern.compile("(\\d+)$");
 
+    public enum TimeWindow {
+        ONE_MONTH(1, "1M"),
+        SIX_MONTHS(6, "6M"),
+        ONE_YEAR(12, "1Y");
+
+        public final int months;
+        public final String label;
+
+        TimeWindow(int months, String label) {
+            this.months = months;
+            this.label = label;
+        }
+    }
+
     public enum AggregationMode {
-        MEAN, TOTAL, PEAK
+        MEAN, TOTAL, MIN, MAX
     }
 
     public static final class DayMetricValue {
@@ -133,6 +163,20 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
     }
 
+    private static final class SessionWindow {
+        final String sessionId;
+        final long startMs;
+        final long endMs;
+        final boolean hasTrip;
+
+        SessionWindow(String sessionId, long startMs, long endMs, boolean hasTrip) {
+            this.sessionId = sessionId;
+            this.startMs = startMs;
+            this.endMs = endMs;
+            this.hasTrip = hasTrip;
+        }
+    }
+
     private static final class Leaf {
         final List<String> path;
         final String value;
@@ -171,13 +215,21 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
     }
 
+    private static final class MetricScore {
+        int daysCovered = 0;
+        int tripsCovered = 0;
+    }
+
     private final DatesWithTrajectoryRepository datesRepository;
+    private final TrajectoryRepository trajectoryRepository;
     private final ExposureFeatureInfoRepository exposureInfoRepository;
     private final SharedPreferences exposureCachePrefs;
+    private final SharedPreferences trajMetaCachePrefs;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final MutableLiveData<Boolean> _isLoading = new MutableLiveData<>(false);
     private final MutableLiveData<String> _error = new MutableLiveData<>();
-    private final MutableLiveData<Integer> _weekWindow = new MutableLiveData<>(12);
+    private final MutableLiveData<TimeWindow> _timeWindow = new MutableLiveData<>(TimeWindow.ONE_MONTH);
     private final MutableLiveData<AggregationMode> _aggregation = new MutableLiveData<>(AggregationMode.MEAN);
     private final MutableLiveData<List<String>> _datasets = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<String> _selectedDataset = new MutableLiveData<>();
@@ -189,7 +241,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
     public final LiveData<Boolean> isLoading = _isLoading;
     public final LiveData<String> error = _error;
-    public final LiveData<Integer> weekWindow = _weekWindow;
+    public final LiveData<TimeWindow> timeWindow = _timeWindow;
     public final LiveData<AggregationMode> aggregation = _aggregation;
     public final LiveData<List<String>> datasets = _datasets;
     public final LiveData<String> selectedDataset = _selectedDataset;
@@ -205,14 +257,36 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private int loadGeneration = 0;
     private long lastLoadedCalcMs = 0L;
 
+    @Nullable
+    private String activeDataset;
+    @Nullable
+    private String activeCalcType;
+    @Nullable
+    private String activeBuffer;
+    private boolean userPickedDataset = false;
+    private boolean userPickedCalcType = false;
+    private boolean userPickedBuffer = false;
+    private TimeWindow activeTimeWindow = TimeWindow.ONE_MONTH;
+    private AggregationMode activeAggregation = AggregationMode.MEAN;
+
     @Inject
     public WeeklyTrendsViewModel(
             DatesWithTrajectoryRepository datesRepository,
+            TrajectoryRepository trajectoryRepository,
             ExposureFeatureInfoRepository exposureInfoRepository,
             @ApplicationContext Context context) {
         this.datesRepository = datesRepository;
+        this.trajectoryRepository = trajectoryRepository;
         this.exposureInfoRepository = exposureInfoRepository;
         this.exposureCachePrefs = context.getSharedPreferences(PREFS_EXPOSURE_CACHE, Context.MODE_PRIVATE);
+        this.trajMetaCachePrefs = context.getSharedPreferences(PREFS_TRAJ_META_CACHE, Context.MODE_PRIVATE);
+    }
+
+    @Override
+    protected void onCleared() {
+        super.onCleared();
+        loadGeneration++;
+        mainHandler.removeCallbacksAndMessages(null);
     }
 
     public void initIfNeeded() {
@@ -232,42 +306,57 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
     }
 
-    public void setWeekWindow(int weeks) {
-        if (weeks == nonNull(_weekWindow.getValue(), 12)) return;
-        _weekWindow.setValue(weeks);
+    public void setTimeWindow(TimeWindow window) {
+        if (window == null || window == activeTimeWindow) return;
+        activeTimeWindow = window;
+        _timeWindow.setValue(window);
         if (cachedTrajectoryDates != null) {
-            fetchDaysInWindow(weeks, false, ++loadGeneration);
+            fetchDaysInWindow(window, false, ++loadGeneration);
         }
     }
 
     public void setAggregation(AggregationMode mode) {
-        if (mode == null || mode == _aggregation.getValue()) return;
+        if (mode == null || mode == activeAggregation) return;
+        activeAggregation = mode;
         _aggregation.setValue(mode);
-        rebuildWeeklySeries();
+        rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
     }
 
     public void setSelectedDataset(String dataset) {
-        if (dataset == null || dataset.equals(_selectedDataset.getValue())) return;
+        if (dataset == null || dataset.equals(activeDataset)) return;
+        userPickedDataset = true;
+        userPickedCalcType = false;
+        userPickedBuffer = false;
+        activeDataset = dataset;
+        activeCalcType = null;
+        activeBuffer = null;
         _selectedDataset.setValue(dataset);
-        recomputeCalcTypesAndBuffers(dataset);
-        rebuildWeeklySeries();
+        recomputeCalcTypesAndBuffers(dataset, false);
+        rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
     }
 
     public void setSelectedCalcType(String calcType) {
-        if (calcType == null || calcType.equals(_selectedCalcType.getValue())) return;
+        if (calcType == null || calcType.equals(activeCalcType)) return;
+        userPickedCalcType = true;
+        userPickedBuffer = false;
+        activeCalcType = calcType;
+        activeBuffer = null;
         _selectedCalcType.setValue(calcType);
-        recomputeBuffers(_selectedDataset.getValue(), calcType);
-        rebuildWeeklySeries();
+        recomputeBuffers(activeDataset, calcType, false);
+        rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
     }
 
     public void setSelectedBuffer(String buffer) {
-        if (buffer == null || buffer.equals(_selectedBuffer.getValue())) return;
+        if (buffer == null || buffer.equals(activeBuffer)) return;
+        userPickedBuffer = true;
+        activeBuffer = buffer;
         _selectedBuffer.setValue(buffer);
-        rebuildWeeklySeries();
+        rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
     }
 
     private void loadDatesAndFetchWindow(boolean forceRefresh) {
         int gen = ++loadGeneration;
+        mainHandler.removeCallbacksAndMessages(null);
         _isLoading.setValue(true);
         _error.setValue(null);
         datesRepository.getDatesWithTrajectory(ZoneId.systemDefault().getId(), new RepositoryCallback<>() {
@@ -276,8 +365,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 if (gen != loadGeneration) return;
                 cachedTrajectoryDates = result;
                 latestRecordedDate = findLatestRecordedDate(result);
-                int weeks = nonNull(_weekWindow.getValue(), 12);
-                fetchDaysInWindow(weeks, forceRefresh, gen);
+                fetchDaysInWindow(activeTimeWindow, forceRefresh, gen);
             }
 
             @Override
@@ -289,11 +377,12 @@ public class WeeklyTrendsViewModel extends ViewModel {
         });
     }
 
-    private void fetchDaysInWindow(int weeks, boolean forceRefresh, int gen) {
+    private void fetchDaysInWindow(TimeWindow window, boolean forceRefresh, int gen) {
+        mainHandler.removeCallbacksAndMessages(null);
         lastLoadedCalcMs = exposureCachePrefs.getLong("__last_calc_ms", 0L);
         LocalDate anchor = latestRecordedDate != null ? latestRecordedDate : LocalDate.now();
-        LocalDate cutoff = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                .minusWeeks(Math.max(1, weeks) - 1L);
+        LocalDate cutoff = anchor.minusMonths(window.months)
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
 
         List<LocalDate> windowDates = new ArrayList<>();
         if (cachedTrajectoryDates != null) {
@@ -312,7 +401,18 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
         if (windowDates.isEmpty()) {
             loadedDays.clear();
+            activeDataset = null;
+            activeCalcType = null;
+            activeBuffer = null;
+            userPickedDataset = false;
+            userPickedCalcType = false;
+            userPickedBuffer = false;
             _datasets.postValue(new ArrayList<>());
+            _selectedDataset.postValue(null);
+            _calcTypes.postValue(new ArrayList<>());
+            _selectedCalcType.postValue(null);
+            _buffers.postValue(new ArrayList<>());
+            _selectedBuffer.postValue(null);
             _weekPoints.postValue(new ArrayList<>());
             _isLoading.postValue(false);
             return;
@@ -326,23 +426,26 @@ public class WeeklyTrendsViewModel extends ViewModel {
         for (LocalDate day : windowDates) {
             boolean isLatest = day.equals(latestRecordedDate);
             String cached = exposureCachePrefs.getString(day.toString(), null);
-            if (!forceRefresh && !isLatest && cached != null) {
+            if (!forceRefresh && !isLatest && hasParsedTripMetrics(cached)) {
                 dayJsons.put(day, cached);
             } else {
                 toFetch.add(day);
             }
         }
 
+        if (!dayJsons.isEmpty()) {
+            parseAndPublish(snapshotMap(dayJsons), gen, toFetch.isEmpty());
+        }
         if (toFetch.isEmpty()) {
-            parseAndPublish(dayJsons, gen);
             return;
         }
 
         final int total = toFetch.size();
         final int[] completed = {0};
+        final int[] failed = {0};
         int workers = Math.min(MAX_CONCURRENT_REQUESTS, total);
         for (int i = 0; i < workers; i++) {
-            fetchNextDay(toFetch, dayJsons, total, completed, zone, gen);
+            fetchNextDay(toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
         }
     }
 
@@ -350,7 +453,9 @@ public class WeeklyTrendsViewModel extends ViewModel {
                               Map<LocalDate, String> dayJsons,
                               int total,
                               int[] completed,
+                              int[] failed,
                               ZoneId zone,
+                              boolean forceRefresh,
                               int gen) {
         if (gen != loadGeneration) return;
         LocalDate day;
@@ -359,42 +464,235 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
         if (day == null) return;
 
+        boolean isLatest = day.equals(latestRecordedDate);
+        List<SessionWindow> cachedSessions = (!forceRefresh && !isLatest) ? readCachedDaySessions(day) : null;
+        if (cachedSessions != null) {
+            fetchDayViaSessions(day, cachedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            return;
+        }
+
         long lb = day.atStartOfDay(zone).toInstant().toEpochMilli();
         long ub = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-        exposureInfoRepository.getTimelineResults(lb, ub, new RepositoryCallback<>() {
+        trajectoryRepository.getTrajectory(lb, ub, new RepositoryCallback<>() {
             @Override
-            public void onSuccess(String result) {
+            public void onSuccess(String trajectoryJson) {
                 if (gen != loadGeneration) return;
-                String safeJson = result != null ? result : "[]";
-                exposureCachePrefs.edit().putString(day.toString(), safeJson).apply();
-                synchronized (dayJsons) {
-                    dayJsons.put(day, safeJson);
-                }
-                step();
+                List<SessionWindow> sessions = parseDaySessions(trajectoryJson);
+                fetchDayViaSessions(day, sessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
             }
 
             @Override
             public void onFailure(Throwable throwable) {
                 if (gen != loadGeneration) return;
-                step();
+                Log.w(TAG, "Trajectory fetch failed for " + day + ", falling back to day timeline query", throwable);
+                fetchFullDayFallback(day, lb, ub, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            }
+        });
+    }
+
+    private void fetchDayViaSessions(LocalDate day,
+                                     List<SessionWindow> allSessions,
+                                     Queue<LocalDate> toFetch,
+                                     Map<LocalDate, String> dayJsons,
+                                     int total,
+                                     int[] completed,
+                                     int[] failed,
+                                     ZoneId zone,
+                                     boolean forceRefresh,
+                                     int gen) {
+        if (gen != loadGeneration) return;
+        List<SessionWindow> querySessions = buildQueryableSessions(allSessions);
+        if (querySessions.isEmpty()) {
+            finishDayFetch(day, null, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            return;
+        }
+
+        List<JSONObject> mergedTripGroups = new ArrayList<>();
+        Set<String> seenGroupKeys = new HashSet<>();
+        fetchSessionAtIndex(day, querySessions, 0, mergedTripGroups, seenGroupKeys, 0,
+                toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+    }
+
+    private void fetchSessionAtIndex(LocalDate day,
+                                     List<SessionWindow> sessions,
+                                     int index,
+                                     List<JSONObject> mergedTripGroups,
+                                     Set<String> seenGroupKeys,
+                                     int failedSessions,
+                                     Queue<LocalDate> toFetch,
+                                     Map<LocalDate, String> dayJsons,
+                                     int total,
+                                     int[] completed,
+                                     int[] failed,
+                                     ZoneId zone,
+                                     boolean forceRefresh,
+                                     int gen) {
+        if (gen != loadGeneration) return;
+        if (index >= sessions.size()) {
+            if (failedSessions == sessions.size() && mergedTripGroups.isEmpty()) {
+                finishDayFetch(day, null, true, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                return;
+            }
+            JSONArray arr = new JSONArray();
+            for (JSONObject g : mergedTripGroups) {
+                arr.put(g);
+            }
+            String mergedJson = arr.toString();
+            if (failedSessions == 0 && hasParsedTripMetrics(mergedJson)) {
+                exposureCachePrefs.edit().putString(day.toString(), mergedJson).apply();
+            }
+            finishDayFetch(day, mergedJson, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            return;
+        }
+
+        SessionWindow session = sessions.get(index);
+        boolean isLatest = day.equals(latestRecordedDate);
+        if (!forceRefresh && !isLatest) {
+            String cachedSeg = exposureInfoRepository.getCachedTimelineResults(session.startMs, session.endMs);
+            if (cachedSeg != null) {
+                collectTripGroupsFromTimelineJson(cachedSeg, mergedTripGroups, seenGroupKeys);
+                fetchSessionAtIndex(day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
+                        failedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                return;
+            }
+        } else {
+            exposureInfoRepository.invalidate(session.startMs, session.endMs);
+        }
+
+        fetchWindowWithRetry(session.startMs, session.endMs, 1, gen, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String json) {
+                if (gen != loadGeneration) return;
+                collectTripGroupsFromTimelineJson(json, mergedTripGroups, seenGroupKeys);
+                mainHandler.postDelayed(() -> fetchSessionAtIndex(
+                                day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
+                                failedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                        GAP_BETWEEN_SESSIONS_MS);
             }
 
-            private void step() {
-                boolean done;
-                synchronized (toFetch) {
-                    completed[0]++;
-                    done = completed[0] >= total;
+            @Override
+            public void onFailure(Throwable throwable) {
+                if (gen != loadGeneration) return;
+                Log.w(TAG, "Session exposure query failed for " + day + " (" + session.sessionId + ")", throwable);
+                mainHandler.postDelayed(() -> fetchSessionAtIndex(
+                                day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
+                                failedSessions + 1, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                        GAP_BETWEEN_SESSIONS_MS);
+            }
+        });
+    }
+
+    private void fetchFullDayFallback(LocalDate day,
+                                      long lb,
+                                      long ub,
+                                      Queue<LocalDate> toFetch,
+                                      Map<LocalDate, String> dayJsons,
+                                      int total,
+                                      int[] completed,
+                                      int[] failed,
+                                      ZoneId zone,
+                                      boolean forceRefresh,
+                                      int gen) {
+        if (forceRefresh || day.equals(latestRecordedDate)) {
+            exposureInfoRepository.invalidate(lb, ub);
+        }
+        fetchWindowWithRetry(lb, ub, 1, gen, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String result) {
+                if (gen != loadGeneration) return;
+                if (hasParsedTripMetrics(result)) {
+                    exposureCachePrefs.edit().putString(day.toString(), result).apply();
                 }
-                if (done) {
-                    parseAndPublish(dayJsons, gen);
+                finishDayFetch(day, result, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            }
+
+            @Override
+            public void onFailure(Throwable throwable) {
+                if (gen != loadGeneration) return;
+                Log.w(TAG, "Full-day exposure query failed for " + day, throwable);
+                finishDayFetch(day, null, true, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            }
+        });
+    }
+
+    private void fetchWindowWithRetry(long lb,
+                                      long ub,
+                                      int attempt,
+                                      int gen,
+                                      RepositoryCallback<String> callback) {
+        if (gen != loadGeneration) return;
+        exposureInfoRepository.getTimelineResults(lb, ub, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String result) {
+                if (gen != loadGeneration) return;
+                callback.onSuccess(result);
+            }
+
+            @Override
+            public void onFailure(Throwable throwable) {
+                if (gen != loadGeneration) return;
+                if (attempt < MAX_ATTEMPTS_PER_REQUEST) {
+                    mainHandler.postDelayed(
+                            () -> fetchWindowWithRetry(lb, ub, attempt + 1, gen, callback),
+                            RETRY_BACKOFF_MS);
                 } else {
-                    fetchNextDay(toFetch, dayJsons, total, completed, zone, gen);
+                    callback.onFailure(throwable);
                 }
             }
         });
     }
 
-    private void parseAndPublish(Map<LocalDate, String> dayJsons, int gen) {
+    private void finishDayFetch(LocalDate day,
+                                @Nullable String json,
+                                boolean dayFailed,
+                                Queue<LocalDate> toFetch,
+                                Map<LocalDate, String> dayJsons,
+                                int total,
+                                int[] completed,
+                                int[] failed,
+                                ZoneId zone,
+                                boolean forceRefresh,
+                                int gen) {
+        if (gen != loadGeneration) return;
+        boolean addedMetrics = false;
+        if (json != null && !json.isBlank()) {
+            synchronized (dayJsons) {
+                dayJsons.put(day, json);
+            }
+            addedMetrics = hasParsedTripMetrics(json);
+        }
+
+        boolean done;
+        int failedCount;
+        synchronized (toFetch) {
+            completed[0]++;
+            if (dayFailed) failed[0]++;
+            done = completed[0] >= total;
+            failedCount = failed[0];
+        }
+
+        if (done) {
+            parseAndPublish(snapshotMap(dayJsons), gen, true);
+            if (failedCount > 0 && loadedDays.isEmpty()) {
+                _error.postValue("Could not load exposure results for " + failedCount + " day(s). Tap refresh to retry.");
+            }
+        } else {
+            if (addedMetrics) {
+                parseAndPublish(snapshotMap(dayJsons), gen, false);
+            }
+            mainHandler.postDelayed(
+                    () -> fetchNextDay(toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                    GAP_BETWEEN_DAYS_MS);
+        }
+    }
+
+    private static Map<LocalDate, String> snapshotMap(Map<LocalDate, String> src) {
+        synchronized (src) {
+            return new LinkedHashMap<>(src);
+        }
+    }
+
+    private void parseAndPublish(Map<LocalDate, String> dayJsons, int gen, boolean finalPass) {
         if (gen != loadGeneration) return;
         loadedDays.clear();
 
@@ -452,24 +750,36 @@ public class WeeklyTrendsViewModel extends ViewModel {
         List<String> datasetList = new ArrayList<>(allDatasets);
         _datasets.postValue(datasetList);
 
-        String activeDs = _selectedDataset.getValue();
-        if (activeDs == null || !datasetList.contains(activeDs)) {
-            activeDs = datasetList.isEmpty() ? null : datasetList.get(0);
-            _selectedDataset.postValue(activeDs);
+        if (!userPickedDataset || activeDataset == null || !datasetList.contains(activeDataset)) {
+            activeDataset = pickBestDefaultDataset(datasetList);
         }
-        recomputeCalcTypesAndBuffers(activeDs);
-        rebuildWeeklySeries();
-        _isLoading.postValue(false);
+        _selectedDataset.postValue(activeDataset);
+
+        recomputeCalcTypesAndBuffers(activeDataset, true);
+        rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
+        if (finalPass) {
+            _isLoading.postValue(false);
+        }
     }
 
-    private void recomputeCalcTypesAndBuffers(@Nullable String dataset) {
+    private void recomputeCalcTypesAndBuffers(@Nullable String dataset, boolean asyncPost) {
         if (dataset == null) {
-            _calcTypes.postValue(Collections.emptyList());
-            _selectedCalcType.postValue(null);
-            _buffers.postValue(Collections.emptyList());
-            _selectedBuffer.postValue(null);
+            activeCalcType = null;
+            activeBuffer = null;
+            if (asyncPost) {
+                _calcTypes.postValue(Collections.emptyList());
+                _selectedCalcType.postValue(null);
+                _buffers.postValue(Collections.emptyList());
+                _selectedBuffer.postValue(null);
+            } else {
+                _calcTypes.setValue(Collections.emptyList());
+                _selectedCalcType.setValue(null);
+                _buffers.setValue(Collections.emptyList());
+                _selectedBuffer.setValue(null);
+            }
             return;
         }
+
         Set<String> types = new LinkedHashSet<>();
         for (DayExposure d : loadedDays) {
             for (DayMetricValue m : d.metrics) {
@@ -477,22 +787,34 @@ public class WeeklyTrendsViewModel extends ViewModel {
             }
         }
         List<String> typeList = new ArrayList<>(types);
-        _calcTypes.postValue(typeList);
 
-        String activeType = _selectedCalcType.getValue();
-        if (activeType == null || !typeList.contains(activeType)) {
-            activeType = typeList.isEmpty() ? null : typeList.get(0);
-            _selectedCalcType.postValue(activeType);
+        if (!userPickedCalcType || activeCalcType == null || !typeList.contains(activeCalcType)) {
+            activeCalcType = pickBestDefaultCalcType(dataset, typeList);
         }
-        recomputeBuffers(dataset, activeType);
+
+        if (asyncPost) {
+            _calcTypes.postValue(typeList);
+            _selectedCalcType.postValue(activeCalcType);
+        } else {
+            _calcTypes.setValue(typeList);
+            _selectedCalcType.setValue(activeCalcType);
+        }
+        recomputeBuffers(dataset, activeCalcType, asyncPost);
     }
 
-    private void recomputeBuffers(@Nullable String dataset, @Nullable String calcType) {
+    private void recomputeBuffers(@Nullable String dataset, @Nullable String calcType, boolean asyncPost) {
         if (dataset == null || calcType == null) {
-            _buffers.postValue(Collections.emptyList());
-            _selectedBuffer.postValue(null);
+            activeBuffer = null;
+            if (asyncPost) {
+                _buffers.postValue(Collections.emptyList());
+                _selectedBuffer.postValue(null);
+            } else {
+                _buffers.setValue(Collections.emptyList());
+                _selectedBuffer.setValue(null);
+            }
             return;
         }
+
         Set<String> bufSet = new LinkedHashSet<>();
         for (DayExposure d : loadedDays) {
             for (DayMetricValue m : d.metrics) {
@@ -503,27 +825,136 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
         List<String> bufList = new ArrayList<>(bufSet);
         bufList.sort(CompareTripsViewModel::compareDistanceKeys);
-        _buffers.postValue(bufList);
 
-        String activeBuf = _selectedBuffer.getValue();
-        if (activeBuf == null || !bufList.contains(activeBuf)) {
-            activeBuf = bufList.isEmpty() ? null : bufList.get(0);
-            _selectedBuffer.postValue(activeBuf);
+        if (!userPickedBuffer || activeBuffer == null || !bufList.contains(activeBuffer)) {
+            activeBuffer = pickBestDefaultBuffer(dataset, calcType, bufList);
+        }
+
+        if (asyncPost) {
+            _buffers.postValue(bufList);
+            _selectedBuffer.postValue(activeBuffer);
+        } else {
+            _buffers.setValue(bufList);
+            _selectedBuffer.setValue(activeBuffer);
         }
     }
 
-    private void rebuildWeeklySeries() {
-        String dataset = _selectedDataset.getValue();
-        String calcType = _selectedCalcType.getValue();
-        String buffer = _selectedBuffer.getValue();
-        AggregationMode mode = _aggregation.getValue() != null ? _aggregation.getValue() : AggregationMode.MEAN;
+    @Nullable
+    private String pickBestDefaultDataset(List<String> datasetList) {
+        if (datasetList.isEmpty()) return null;
+        String bestDs = datasetList.get(0);
+        int bestNonGeomFlag = -1;
+        int bestDays = -1;
+        int bestTrips = -1;
 
+        for (String ds : datasetList) {
+            Map<String, MetricScore> comboScores = scoreCombosForDataset(ds);
+            for (Map.Entry<String, MetricScore> entry : comboScores.entrySet()) {
+                String calcType = entry.getKey().split("\\|", 2)[0];
+                MetricScore sc = entry.getValue();
+                int nonGeom = isGeometryOnlyCalcType(calcType) ? 0 : 1;
+                if (isBetterSelection(nonGeom, sc.daysCovered, sc.tripsCovered,
+                        bestNonGeomFlag, bestDays, bestTrips)) {
+                    bestDs = ds;
+                    bestNonGeomFlag = nonGeom;
+                    bestDays = sc.daysCovered;
+                    bestTrips = sc.tripsCovered;
+                }
+            }
+        }
+        return bestDs;
+    }
+
+    @Nullable
+    private String pickBestDefaultCalcType(String dataset, List<String> typeList) {
+        if (typeList.isEmpty()) return null;
+        Map<String, MetricScore> comboScores = scoreCombosForDataset(dataset);
+        String bestType = typeList.get(0);
+        int bestNonGeomFlag = -1;
+        int bestDays = -1;
+        int bestTrips = -1;
+
+        for (String ct : typeList) {
+            int nonGeom = isGeometryOnlyCalcType(ct) ? 0 : 1;
+            for (Map.Entry<String, MetricScore> entry : comboScores.entrySet()) {
+                String[] parts = entry.getKey().split("\\|", 2);
+                if (!parts[0].equals(ct)) continue;
+                MetricScore sc = entry.getValue();
+                if (isBetterSelection(nonGeom, sc.daysCovered, sc.tripsCovered,
+                        bestNonGeomFlag, bestDays, bestTrips)) {
+                    bestType = ct;
+                    bestNonGeomFlag = nonGeom;
+                    bestDays = sc.daysCovered;
+                    bestTrips = sc.tripsCovered;
+                }
+            }
+        }
+        return bestType;
+    }
+
+    @Nullable
+    private String pickBestDefaultBuffer(String dataset, String calcType, List<String> bufList) {
+        if (bufList.isEmpty()) return null;
+        String bestBuf = bufList.get(0);
+        int bestDays = -1;
+        int bestTrips = -1;
+
+        for (String buf : bufList) {
+            int days = 0;
+            int trips = 0;
+            for (DayExposure d : loadedDays) {
+                if (d.find(dataset, calcType, buf) != null) {
+                    days++;
+                    trips += d.tripCount;
+                }
+            }
+            if (days > bestDays || (days == bestDays && trips > bestTrips)) {
+                bestBuf = buf;
+                bestDays = days;
+                bestTrips = trips;
+            }
+        }
+        return bestBuf;
+    }
+
+    private Map<String, MetricScore> scoreCombosForDataset(String dataset) {
+        Map<String, MetricScore> scores = new LinkedHashMap<>();
+        for (DayExposure d : loadedDays) {
+            Set<String> seenToday = new HashSet<>();
+            for (DayMetricValue m : d.metrics) {
+                if (!m.dataset.equals(dataset)) continue;
+                String key = m.calcType + "|" + m.buffer;
+                if (!seenToday.add(key)) continue;
+                MetricScore sc = scores.computeIfAbsent(key, k -> new MetricScore());
+                sc.daysCovered++;
+                sc.tripsCovered += d.tripCount;
+            }
+        }
+        return scores;
+    }
+
+    private static boolean isBetterSelection(int nonGeom, int days, int trips,
+                                             int bestNonGeom, int bestDays, int bestTrips) {
+        if (nonGeom != bestNonGeom) return nonGeom > bestNonGeom;
+        if (days != bestDays) return days > bestDays;
+        return trips > bestTrips;
+    }
+
+    private static boolean isGeometryOnlyCalcType(@Nullable String calcType) {
+        if (calcType == null) return false;
+        String norm = calcType.toLowerCase(Locale.ROOT).replaceAll("[\\s_]+", "");
+        return "trajectoryarea".equals(norm) || "trajectoryrasterarea".equals(norm);
+    }
+
+    private void rebuildWeeklySeries(@Nullable String dataset,
+                                     @Nullable String calcType,
+                                     @Nullable String buffer,
+                                     AggregationMode mode) {
         if (dataset == null || calcType == null || buffer == null || loadedDays.isEmpty()) {
             _weekPoints.postValue(new ArrayList<>());
             return;
         }
 
-        // Group DayExposure items by ISO week (Monday .. Sunday)
         Map<LocalDate, List<DayExposure>> byWeekMonday = new LinkedHashMap<>();
         for (DayExposure day : loadedDays) {
             LocalDate monday = day.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -564,9 +995,22 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 if (v > max) max = v;
             }
             double mean = sum / vals.size();
-            double displayValue = mode == AggregationMode.TOTAL
-                    ? sum
-                    : (mode == AggregationMode.PEAK ? max : mean);
+            double displayValue;
+            switch (mode) {
+                case TOTAL:
+                    displayValue = sum;
+                    break;
+                case MIN:
+                    displayValue = min;
+                    break;
+                case MAX:
+                    displayValue = max;
+                    break;
+                case MEAN:
+                default:
+                    displayValue = mean;
+                    break;
+            }
 
             int weekNum = monday.get(iso.weekOfWeekBasedYear());
             int weekYear = monday.get(iso.weekBasedYear());
@@ -582,6 +1026,154 @@ public class WeeklyTrendsViewModel extends ViewModel {
         }
 
         _weekPoints.postValue(points);
+    }
+
+    private boolean hasParsedTripMetrics(@Nullable String json) {
+        if (json == null || json.isBlank()) return false;
+        try {
+            JSONArray groups = new JSONArray(json);
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject group = groups.optJSONObject(i);
+                if (group == null) continue;
+                String key = group.optString("key", "");
+                int tripIdx = resolveTripIndex(group, key);
+                if (tripIdx <= 0 && !key.toLowerCase(Locale.ROOT).startsWith("trip")) continue;
+                JSONObject results = group.optJSONObject("results");
+                if (results == null || results.length() == 0) continue;
+                if (!parseGroupResults(results).isEmpty()) {
+                    return true;
+                }
+            }
+        } catch (JSONException ignored) {
+        }
+        return false;
+    }
+
+    private void collectTripGroupsFromTimelineJson(@Nullable String json,
+                                                   List<JSONObject> mergedTripGroups,
+                                                   Set<String> seenGroupKeys) {
+        if (json == null || json.isBlank()) return;
+        try {
+            JSONArray groups = new JSONArray(json);
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject group = groups.optJSONObject(i);
+                if (group == null) continue;
+                String key = group.optString("key", "");
+                int tripIndex = resolveTripIndex(group, key);
+                if (tripIndex <= 0 && !key.toLowerCase(Locale.ROOT).startsWith("trip")) {
+                    continue;
+                }
+                JSONObject results = group.optJSONObject("results");
+                if (results == null || results.length() == 0) continue;
+
+                String dedupKey = group.optString("lowerbound", "")
+                        + "|" + group.optString("upperbound", "")
+                        + "|" + key;
+                if (seenGroupKeys.add(dedupKey)) {
+                    mergedTripGroups.add(group);
+                }
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "Failed to parse session timeline JSON", e);
+        }
+    }
+
+    @Nullable
+    private List<SessionWindow> readCachedDaySessions(LocalDate day) {
+        String raw = trajMetaCachePrefs.getString("day|" + day, null);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (obj.optInt("v", 1) != TRAJ_CACHE_SCHEMA_VERSION || !obj.optBoolean("firstSegChecked", false)) {
+                return null;
+            }
+            JSONArray sessArr = obj.optJSONArray("sessions");
+            if (sessArr == null) return null;
+            List<SessionWindow> sessions = new ArrayList<>();
+            for (int i = 0; i < sessArr.length(); i++) {
+                JSONObject sObj = sessArr.optJSONObject(i);
+                if (sObj == null) continue;
+                sessions.add(new SessionWindow(
+                        sObj.optString("id", ""),
+                        sObj.optLong("start", 0L),
+                        sObj.optLong("end", 0L),
+                        sObj.optBoolean("hasTrip", false)));
+            }
+            return sessions;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private List<SessionWindow> parseDaySessions(@Nullable String trajectoryJson) {
+        if (trajectoryJson == null || trajectoryJson.isBlank()) return Collections.emptyList();
+        try {
+            JSONObject root = new JSONObject(trajectoryJson);
+            JSONArray features = root.optJSONArray("features");
+            if (features == null || features.length() == 0) return Collections.emptyList();
+
+            Map<String, long[]> sessionBounds = new LinkedHashMap<>();
+            Map<String, Boolean> sessionHasTrip = new HashMap<>();
+
+            for (int i = 0; i < features.length(); i++) {
+                JSONObject feature = features.optJSONObject(i);
+                if (feature == null) continue;
+                JSONObject props = feature.optJSONObject("properties");
+                if (props == null) continue;
+
+                long start = parseTimestampMs(props.opt("start_time"));
+                long end = parseTimestampMs(props.opt("end_time"));
+                if (start <= 0L || end <= start) continue;
+
+                int tripIdx = props.optInt("trip", -1);
+                String activity = props.optString("activity_type", "");
+                String sessionId = props.optString("session_id", "");
+                if (sessionId.isEmpty()) {
+                    sessionId = tripIdx > 0 ? "trip_" + tripIdx : "session_default";
+                }
+                boolean isTripSegment = tripIdx > 0 && !"still".equalsIgnoreCase(activity);
+
+                long[] bounds = sessionBounds.get(sessionId);
+                if (bounds == null) {
+                    sessionBounds.put(sessionId, new long[]{start, end});
+                } else {
+                    bounds[0] = Math.min(bounds[0], start);
+                    bounds[1] = Math.max(bounds[1], end);
+                }
+                boolean prevTrip = Boolean.TRUE.equals(sessionHasTrip.get(sessionId));
+                sessionHasTrip.put(sessionId, prevTrip || isTripSegment);
+            }
+
+            List<SessionWindow> sessions = new ArrayList<>();
+            for (Map.Entry<String, long[]> e : sessionBounds.entrySet()) {
+                long[] b = e.getValue();
+                boolean hasTrip = Boolean.TRUE.equals(sessionHasTrip.get(e.getKey()));
+                sessions.add(new SessionWindow(e.getKey(), b[0], b[1], hasTrip));
+            }
+            sessions.sort(Comparator.comparingLong(s -> s.startMs));
+            return sessions;
+        } catch (JSONException e) {
+            Log.w(TAG, "Failed to parse trajectory JSON", e);
+            return Collections.emptyList();
+        }
+    }
+
+    private static List<SessionWindow> buildQueryableSessions(List<SessionWindow> allSessions) {
+        List<SessionWindow> tripOnly = new ArrayList<>();
+        for (SessionWindow sw : allSessions) {
+            if (sw.endMs > sw.startMs && sw.hasTrip) {
+                tripOnly.add(sw);
+            }
+        }
+        if (!tripOnly.isEmpty()) return tripOnly;
+
+        List<SessionWindow> valid = new ArrayList<>();
+        for (SessionWindow sw : allSessions) {
+            if (sw.endMs > sw.startMs) {
+                valid.add(sw);
+            }
+        }
+        return valid;
     }
 
     private List<DayMetricValue> parseGroupResults(JSONObject results) {
@@ -645,6 +1237,30 @@ public class WeeklyTrendsViewModel extends ViewModel {
             }
         }
         return null;
+    }
+
+    private static long parseTimestampMs(@Nullable Object raw) {
+        if (raw == null || raw == JSONObject.NULL) return 0L;
+        if (raw instanceof Number) {
+            long val = ((Number) raw).longValue();
+            return val < 1_000_000_000_000L ? val * 1000L : val;
+        }
+        String str = String.valueOf(raw).trim();
+        if (str.isEmpty() || "null".equalsIgnoreCase(str)) return 0L;
+        try {
+            long val = Long.parseLong(str);
+            return val < 1_000_000_000_000L ? val * 1000L : val;
+        } catch (NumberFormatException ignored) {
+        }
+        try {
+            return Instant.parse(str).toEpochMilli();
+        } catch (Exception ignored) {
+        }
+        try {
+            return OffsetDateTime.parse(str).toInstant().toEpochMilli();
+        } catch (Exception ignored) {
+        }
+        return 0L;
     }
 
     private void collectLeaves(JSONObject node, List<String> path, List<Leaf> out) {

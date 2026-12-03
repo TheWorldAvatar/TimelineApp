@@ -23,6 +23,17 @@
             app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
             app:titleTextColor="?attr/colorOnSurface">
 
+            <ImageButton
+                android:id="@+id/btn_refresh_compare"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_gravity="end"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Refresh comparison results"
+                android:src="@drawable/ic_refresh_24"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_open_trip_picker"
                 style="@style/Widget.Material3.Button.TonalButton"

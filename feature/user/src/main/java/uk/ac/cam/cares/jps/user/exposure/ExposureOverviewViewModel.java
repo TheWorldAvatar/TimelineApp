@@ -86,6 +86,7 @@ public class ExposureOverviewViewModel extends ViewModel {
     private static final long FINALISATION_GRACE_MS = 3L * 60 * 60 * 1000;
     private static final String CACHE_PREFS_NAME = "exposure_overview_cache";
     private static final String COMPARE_CACHE_PREFS_NAME = "compare_trips_cache";
+    private static final String TRAJ_META_CACHE_PREFS_NAME = "compare_trips_traj_cache";
     private static final String KEY_LAST_CALC_MS = "__last_calc_ms";
 
     private static final int MAX_CONCURRENT_DAY_REQUESTS = 1;
@@ -106,6 +107,7 @@ public class ExposureOverviewViewModel extends ViewModel {
     private final ExposureCalculationAgentRepository exposureCalcRepository;
     private final SharedPreferences cachePrefs;
     private final SharedPreferences compareCachePrefs;
+    private final SharedPreferences trajMetaCachePrefs;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final String host;
 
@@ -151,6 +153,7 @@ public class ExposureOverviewViewModel extends ViewModel {
         this.host = context.getString(uk.ac.cam.cares.jps.utils.R.string.host_with_port);
         this.cachePrefs = context.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE);
         this.compareCachePrefs = context.getSharedPreferences(COMPARE_CACHE_PREFS_NAME, Context.MODE_PRIVATE);
+        this.trajMetaCachePrefs = context.getSharedPreferences(TRAJ_META_CACHE_PREFS_NAME, Context.MODE_PRIVATE);
     }
 
     public void loadMonthIfNeeded() {
@@ -219,10 +222,15 @@ public class ExposureOverviewViewModel extends ViewModel {
                     @Override
                     public void onSuccess(String result) {
                         runningDates.remove(date);
+                        long now = System.currentTimeMillis();
                         cachePrefs.edit().remove(date.toString()).apply();
                         compareCachePrefs.edit()
                                 .remove(date.toString())
-                                .putLong(KEY_LAST_CALC_MS, System.currentTimeMillis())
+                                .putLong("__calc_ms|" + date, now)
+                                .putLong(KEY_LAST_CALC_MS, now)
+                                .apply();
+                        trajMetaCachePrefs.edit()
+                                .remove("day|" + date)
                                 .apply();
                         mainHandler.postDelayed(() ->
                                 refreshSingleDay(date, loadGeneration, previousSignature, true), 1500L);
