@@ -64,6 +64,16 @@ public class ExposureCalculationPreset {
                                     new CalculationRequestSpec("TrajectoryArea", "400"),
                                     new CalculationRequestSpec("TrajectoryCount", "400")
                             )
+                    ),
+                    new ExposureCalculationPreset(
+                            "ndvi_raster",
+                            "NDVI",
+                            "https://theworldavatar.io/kg/aaa43af6-e7cc-43c8-9f27-07499b0b47c3",
+                            Arrays.asList(
+                                    new CalculationRequestSpec("TrajectoryRasterArea", "100"),
+                                    new CalculationRequestSpec("TrajectoryAreaWeightedSum", "100")
+                            ),
+                            true
                     )
             )
     );
@@ -72,15 +82,29 @@ public class ExposureCalculationPreset {
     private final String displayName;
     private final String datasetIri;
     private final List<CalculationRequestSpec> requests;
+    private final boolean raster;
 
     public ExposureCalculationPreset(String id,
                                      String displayName,
                                      String datasetIri,
                                      List<CalculationRequestSpec> requests) {
+        this(id, displayName, datasetIri, requests, false);
+    }
+
+    public ExposureCalculationPreset(String id,
+                                     String displayName,
+                                     String datasetIri,
+                                     List<CalculationRequestSpec> requests,
+                                     boolean raster) {
         this.id = id;
         this.displayName = displayName;
         this.datasetIri = datasetIri;
         this.requests = Collections.unmodifiableList(new ArrayList<>(requests));
+        this.raster = raster;
+    }
+
+    public boolean isRaster() {
+        return raster;
     }
 
     public String getId() {

@@ -52,6 +52,8 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private static final Pattern STRICT_DISTANCE_KEY =
             Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern UNIT_BRACKET = Pattern.compile("\\s*\\[(.*?)]\\s*$");
+    private static final Pattern FIRST_NUMBER =
+            Pattern.compile("[-+]?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:[eE][-+]?\\d+)?");
     private static final Pattern TRAILING_INT = Pattern.compile("(\\d+)$");
 
     public enum AggregationMode {
@@ -589,6 +591,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
             String dataset = datasetKeys.next();
             JSONObject root = results.optJSONObject(dataset);
             if (root == null) continue;
+
             List<Leaf> leaves = new ArrayList<>();
             collectLeaves(root, new ArrayList<>(), leaves);
 
@@ -618,14 +621,30 @@ public class WeeklyTrendsViewModel extends ViewModel {
                     unit = um.group(1).trim();
                 }
                 String cleaned = UNIT_BRACKET.matcher(leaf.value).replaceAll("").trim();
-                try {
-                    double num = Double.parseDouble(cleaned);
+                Double num = parseFlexibleNumber(cleaned);
+                if (num != null) {
                     out.add(new DayMetricValue(dataset, calcType, buffer, num, unit, isAverageCalcType(calcType)));
-                } catch (NumberFormatException ignored) {
                 }
             }
         }
         return out;
+    }
+
+    @Nullable
+    private static Double parseFlexibleNumber(@Nullable String text) {
+        if (text == null) return null;
+        try {
+            return Double.parseDouble(text.trim());
+        } catch (NumberFormatException ignored) {
+        }
+        Matcher m = FIRST_NUMBER.matcher(text);
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group().replace(",", ""));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
     }
 
     private void collectLeaves(JSONObject node, List<String> path, List<Leaf> out) {

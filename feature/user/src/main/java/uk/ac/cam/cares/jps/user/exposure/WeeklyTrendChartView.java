@@ -20,7 +20,6 @@ import androidx.annotation.Nullable;
 import com.google.android.material.color.MaterialColors;
 
 import java.text.DecimalFormat;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -170,11 +169,13 @@ public class WeeklyTrendChartView extends View {
         double periodAvg = sum / points.size();
 
         if (rawMin == rawMax) {
-            rawMin = Math.max(0.0, rawMin - 1.0);
+            rawMin = rawMin < 0 ? rawMin - 1.0 : Math.max(0.0, rawMin - 1.0);
             rawMax += 1.0;
         }
         double span = rawMax - rawMin;
-        double yMin = barMode ? 0.0 : Math.max(0.0, rawMin - span * 0.14);
+        double yMin = rawMin < 0
+                ? rawMin - span * 0.14
+                : (barMode ? 0.0 : Math.max(0.0, rawMin - span * 0.14));
         double yMax = rawMax + span * 0.18;
 
         // 4 horizontal gridlines + Y-axis labels
@@ -263,6 +264,7 @@ public class WeeklyTrendChartView extends View {
                     startAlpha, endAlpha, Shader.TileMode.CLAMP));
             canvas.drawPath(areaPath, fillPaint);
         }
+
         canvas.drawPath(linePath, linePaint);
 
         // Crosshair on selected week

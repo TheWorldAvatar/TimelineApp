@@ -2,6 +2,11 @@ package uk.ac.cam.cares.jps.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Which datasets are drawn on the map, and in which colour.
@@ -65,8 +70,15 @@ public final class ExposureDisplaySlots {
         return n;
     }
 
-    /** Raster layers on GeoServer are named "..._raster" (e.g. ndvi_raster). They are drawn as images, not coloured. */
+    /** Returns true if this dataset is configured as a raster (WMS) layer rather than vector (WFS). */
     public static boolean isRaster(String datasetId) {
-        return datasetId != null && datasetId.toLowerCase().endsWith(RASTER_SUFFIX);
+        if (datasetId == null) return false;
+        String normalized = datasetId.trim().toLowerCase(Locale.ROOT);
+        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
+            if (preset.getTableName().equals(normalized)) {
+                return preset.isRaster();
+            }
+        }
+        return false;
     }
 }

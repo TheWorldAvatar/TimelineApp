@@ -52,7 +52,6 @@ public class WeeklyTrendsFragment extends Fragment {
     private boolean barMode = false;
     @Nullable
     private LocalDate expandedDayDate = null;
-
     @Nullable
     private BottomSheetTrendsConfigBinding activeSheetBinding;
 
@@ -86,6 +85,7 @@ public class WeeklyTrendsFragment extends Fragment {
                 ((AppDrawerHost) getActivity()).openNavigationDrawer();
             }
         });
+
         binding.btnRefreshTrends.setOnClickListener(v -> viewModel.refresh());
         binding.cardMetricBufferTrigger.setOnClickListener(v -> showMetricBufferBottomSheet());
 
@@ -298,7 +298,6 @@ public class WeeklyTrendsFragment extends Fragment {
         binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
                 "%s · %d/7 days calculated · %d trips",
                 point.weekKey, point.calculatedDays, point.totalTrips));
-
         binding.tvSelectedWeekValue.setText(formatNumber(point.displayValue));
         binding.tvSelectedWeekUnit.setText(point.unit);
         binding.tvSelectedWeekUnit.setVisibility(point.unit.isEmpty() ? View.GONE : View.VISIBLE);
@@ -333,21 +332,18 @@ public class WeeklyTrendsFragment extends Fragment {
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
-
         double prevVal = currentPoints.get(index - 1).displayValue;
         if (Math.abs(prevVal) < 1e-6) {
             binding.tvSelectedWeekDelta.setText("– vs prior wk");
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
-
-        double pct = ((point.displayValue - prevVal) / prevVal) * 100.0;
+        double pct = ((point.displayValue - prevVal) / Math.abs(prevVal)) * 100.0;
         if (Math.abs(pct) <= 0.5) {
             binding.tvSelectedWeekDelta.setText("Unchanged vs prior wk");
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
-
         String arrow = pct > 0 ? "↑ +" : "↓ ";
         binding.tvSelectedWeekDelta.setText(
                 String.format(Locale.getDefault(), "%s%.1f%% vs prior wk", arrow, pct));
@@ -376,17 +372,26 @@ public class WeeklyTrendsFragment extends Fragment {
 
         // Mean of calculated days in this week for the comparison tick
         double weekMean = 0.0;
+        double weekMin = Double.POSITIVE_INFINITY;
+        double weekMax = Double.NEGATIVE_INFINITY;
         int count = 0;
         for (DayExposure d : point.days) {
             DayMetricValue m = (ds != null && ct != null && buf != null) ? d.find(ds, ct, buf) : null;
             if (m != null) {
                 weekMean += m.value;
+                if (m.value < weekMin) weekMin = m.value;
+                if (m.value > weekMax) weekMax = m.value;
                 count++;
             }
         }
         if (count > 0) weekMean /= count;
-        final double scaleMax = Math.max(point.maxValue * 1.12, 1e-6);
-        final double meanRatio = Math.min(1.0, Math.max(0.0, weekMean / scaleMax));
+
+        final double scaleMin = (count > 0 && weekMin < 0) ? weekMin * 1.12 : 0.0;
+        final double scaleMax = (count > 0 && weekMax < 0)
+                ? Math.max(weekMax * 0.88, scaleMin + 1e-6)
+                : Math.max(point.maxValue * 1.12, scaleMin + 1e-6);
+        final double scaleSpan = Math.max(scaleMax - scaleMin, 1e-6);
+        final double meanRatio = Math.min(1.0, Math.max(0.0, (weekMean - scaleMin) / scaleSpan));
 
         DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault());
         int primaryColor = MaterialColors.getColor(
@@ -427,7 +432,7 @@ public class WeeklyTrendsFragment extends Fragment {
             row.tvDayValue.setText(formatNumber(val.value) + unitSuffix);
             row.dayBarFill.setBackgroundColor(primaryColor);
 
-            final double fillRatio = Math.min(1.0, Math.max(0.04, val.value / scaleMax));
+            final double fillRatio = Math.min(1.0, Math.max(0.04, (val.value - scaleMin) / scaleSpan));
             row.dayBarTrack.post(() -> {
                 int trackW = row.dayBarTrack.getWidth();
                 if (trackW <= 0) return;
@@ -440,7 +445,7 @@ public class WeeklyTrendsFragment extends Fragment {
 
             // % difference vs weekly mean
             if (Math.abs(weekMean) > 1e-6) {
-                double diffPct = ((val.value - weekMean) / weekMean) * 100.0;
+                double diffPct = ((val.value - weekMean) / Math.abs(weekMean)) * 100.0;
                 if (Math.abs(diffPct) < 2.0) {
                     row.tvDayDelta.setText("Near avg");
                     row.tvDayDelta.setTextColor(mutedColor);

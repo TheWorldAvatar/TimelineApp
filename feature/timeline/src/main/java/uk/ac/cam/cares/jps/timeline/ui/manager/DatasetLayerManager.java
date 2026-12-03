@@ -333,7 +333,7 @@ public class DatasetLayerManager {
 
             if (!style.styleLayerExists(rasterLayerId(datasetId))) {
                 JSONObject paint = new JSONObject();
-                paint.put("raster-opacity", 0.7);
+                paint.put("raster-opacity", 0.6);
                 paint.put("raster-fade-duration", 0);
                 JSONObject layerJson = new JSONObject();
                 layerJson.put("id", rasterLayerId(datasetId));
@@ -396,6 +396,7 @@ public class DatasetLayerManager {
         JSONObject paint = new JSONObject();
         paint.put("circle-radius", 6);
         paint.put("circle-color", colour);
+        paint.put("circle-opacity", 0.6);
         paint.put("circle-stroke-width", 1.5);
         paint.put("circle-stroke-color", "#FFFFFF");
         JSONObject layerJson = new JSONObject();
@@ -427,6 +428,7 @@ public class DatasetLayerManager {
             JSONObject outlinePaint = new JSONObject();
             outlinePaint.put("line-color", colour);
             outlinePaint.put("line-width", 1.5);
+            outlinePaint.put("line-opacity", 0.8);
             JSONObject outlineLayerJson = new JSONObject();
             outlineLayerJson.put("id", outlineLayerId(datasetId));
             outlineLayerJson.put("type", "line");

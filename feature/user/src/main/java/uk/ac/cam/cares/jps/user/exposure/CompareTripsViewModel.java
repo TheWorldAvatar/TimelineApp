@@ -55,9 +55,7 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 public class CompareTripsViewModel extends ViewModel {
 
     private static final String TAG = "CompareTripsVM";
-
     public static final int MAX_SELECTED_TRIPS = 4;
-    private static final int AUTO_SELECT_COUNT = 2;
     private static final long GAP_BETWEEN_DAYS_MS = 200L;
     private static final long GAP_BETWEEN_SESSIONS_MS = 200L;
     private static final long RETRY_BACKOFF_MS = 1200L;
@@ -72,6 +70,8 @@ public class CompareTripsViewModel extends ViewModel {
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)\\s*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern UNIT_BRACKET =
             Pattern.compile("\\s*\\[(.*?)]\\s*$");
+    private static final Pattern FIRST_NUMBER =
+            Pattern.compile("[-+]?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:[eE][-+]?\\d+)?");
     private static final Pattern TRAILING_INT =
             Pattern.compile("(\\d+)$");
 
@@ -355,7 +355,6 @@ public class CompareTripsViewModel extends ViewModel {
 
     private Map<YearMonthCompositeKey, List<Integer>> cachedTrajectoryDates;
     @Nullable private LocalDate latestRecordedDate;
-    private boolean didAutoSelect = false;
     private int pickerGeneration = 0;
     private long lastLoadedCalcMs = 0L;
 
@@ -409,7 +408,6 @@ public class CompareTripsViewModel extends ViewModel {
                 recomputeAvailableFilters(currentSel);
                 ensureSelectedDaysLoaded(false);
             }
-
             YearMonth current = _pickerMonth.getValue();
             if (current != null) {
                 loadPickerMonth(current, false);
@@ -571,12 +569,10 @@ public class CompareTripsViewModel extends ViewModel {
         }
 
         publishPickerSnapshot(pickerMap, generation);
-
         if (toFetch.isEmpty()) {
             finishPickerMonthLoad(pickerMap, generation);
             return;
         }
-
         fetchNextPickerDay(toFetch, pickerMap, zone, generation, forceRefresh);
     }
 
@@ -700,30 +696,10 @@ public class CompareTripsViewModel extends ViewModel {
 
     private void finishPickerMonthLoad(Map<LocalDate, ComparableTrip> pickerMap, int generation) {
         if (generation != pickerGeneration) return;
-
         List<ComparableTrip> daysList = new ArrayList<>(pickerMap.values());
         daysList.sort((a, b) -> b.date.compareTo(a.date));
         _pickerTrips.postValue(daysList);
         _isPickerLoading.postValue(false);
-
-        if (!didAutoSelect && !daysList.isEmpty()) {
-            didAutoSelect = true;
-            List<ComparableTrip> initial = new ArrayList<>();
-            for (ComparableTrip item : daysList) {
-                if (item.hasCalculations()) {
-                    ComparableTrip withState = item.hasLoadedMetrics()
-                            ? item
-                            : item.withSessionProgress(0, Math.max(1, item.sessionCount));
-                    initial.add(withState);
-                    if (initial.size() >= AUTO_SELECT_COUNT) break;
-                }
-            }
-            if (!initial.isEmpty()) {
-                _selectedTrips.postValue(initial);
-                recomputeAvailableFilters(initial);
-                ensureSelectedDaysLoaded(false);
-            }
-        }
     }
 
     /**
@@ -1042,7 +1018,7 @@ public class CompareTripsViewModel extends ViewModel {
             }
 
             Map<String, long[]> sessionBounds = new LinkedHashMap<>();
-            Map<String, Boolean> sessionHasTrip = new LinkedHashMap<>();
+            Map<String, Boolean> sessionHasTrip = new HashMap<>();
             Map<Integer, long[]> tripBounds = new HashMap<>();
             Set<Integer> distinctTrips = new HashSet<>();
             int totalDistanceMeters = 0;
@@ -1073,18 +1049,18 @@ public class CompareTripsViewModel extends ViewModel {
 
                 boolean isValidWindow = start > 0 && end > start;
                 boolean isStill = "still".equalsIgnoreCase(activity);
-                boolean isTripSegment = tripIdx > 0 || (!isStill && !activity.isEmpty());
+                boolean isTripSegment = tripIdx > 0 && !isStill;
 
                 if (isValidWindow) {
-                    if (firstAnyStart == 0L) {
+                    if (firstAnyStart == 0L || start < firstAnyStart) {
                         firstAnyStart = start;
                         firstAnyEnd = end;
                     }
-                    if (!isStill && firstNonStillStart == 0L) {
+                    if (!isStill && (firstNonStillStart == 0L || start < firstNonStillStart)) {
                         firstNonStillStart = start;
                         firstNonStillEnd = end;
                     }
-                    if (tripIdx > 0 && firstTripSegStart == 0L) {
+                    if (isTripSegment && (firstTripSegStart == 0L || start < firstTripSegStart)) {
                         firstTripSegStart = start;
                         firstTripSegEnd = end;
                     }
@@ -1367,7 +1343,8 @@ public class CompareTripsViewModel extends ViewModel {
             obj.put("configs", cfgArr);
 
             trajMetaCachePrefs.edit().putString("day|" + day, obj.toString()).apply();
-        } catch (JSONException ignored) {
+        } catch (JSONException e) {
+            Log.w(TAG, "Failed to write picker cache for " + day, e);
         }
     }
 
@@ -1536,17 +1513,30 @@ public class CompareTripsViewModel extends ViewModel {
                     }
                 }
                 String cleaned = UNIT_BRACKET.matcher(leaf.value).replaceAll("").trim();
-                Double numeric = null;
-                try {
-                    numeric = Double.parseDouble(cleaned);
-                } catch (NumberFormatException ignored) {
-                }
+                Double numeric = parseFlexibleNumber(cleaned);
 
                 out.add(new MetricEntry(
                         dataset, calcType, buffer, numeric, cleaned, unit, isAverageCalcType(calcType)));
             }
         }
         return out;
+    }
+
+    @Nullable
+    private static Double parseFlexibleNumber(@Nullable String text) {
+        if (text == null) return null;
+        try {
+            return Double.parseDouble(text.trim());
+        } catch (NumberFormatException ignored) {
+        }
+        Matcher m = FIRST_NUMBER.matcher(text);
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group().replace(",", ""));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return null;
     }
 
     private void collectLeaves(JSONObject node, List<String> path, List<Leaf> out) {

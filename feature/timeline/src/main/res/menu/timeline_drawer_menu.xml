@@ -6,10 +6,6 @@
             android:icon="@drawable/baseline_directions_walk_24"
             android:title="Timeline Map" />
         <item
-            android:id="@+id/nav_weekly_trends"
-            android:icon="@drawable/ic_trending_up_24"
-            android:title="Weekly Exposure Trends" />
-        <item
             android:id="@+id/nav_calculated_exposures"
             android:icon="@drawable/baseline_settings_24"
             android:title="Calculated Exposures" />
@@ -17,5 +13,10 @@
             android:id="@+id/nav_compare_trips"
             android:icon="@drawable/ic_compare_arrows_24"
             android:title="Compare Trips" />
+        <item
+            android:id="@+id/nav_weekly_trends"
+            android:icon="@drawable/ic_trending_up_24"
+            android:title="Weekly Exposure Trends"
+            android:visible="true" />
     </group>
 </menu>

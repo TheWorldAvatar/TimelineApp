@@ -21,10 +21,12 @@ import com.google.android.material.checkbox.MaterialCheckBox;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
@@ -164,7 +166,6 @@ public class ExposureSettingFragment extends Fragment {
         return ids;
     }
 
-
     // ---- "Show datasets on map" ---------------------------------------------------------------------------
 
     private void setupDatasetDisplay() {
@@ -209,13 +210,18 @@ public class ExposureSettingFragment extends Fragment {
         if (binding == null) return;
 
         datasetOptions.clear();
+        Set<String> presetIris = new HashSet<>();
         for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
             datasetOptions.put(preset.getTableName(), preset.getDisplayName());
+            if (preset.getDatasetIri() != null) {
+                presetIris.add(preset.getDatasetIri().trim());
+            }
         }
         List<ExposureDataset> available = appPreferenceViewModel.getAvailableDatasets().getValue();
         if (available != null) {
             for (ExposureDataset dataset : available) {
-                if (!datasetOptions.containsKey(dataset.getDerivedTableName())) {
+                String iri = dataset.getIri() == null ? "" : dataset.getIri().trim();
+                if (!presetIris.contains(iri) && !datasetOptions.containsKey(dataset.getDerivedTableName())) {
                     datasetOptions.put(dataset.getDerivedTableName(), dataset.getLabel());
                 }
             }
