@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 
 import org.json.JSONException;
@@ -11,7 +12,7 @@ import org.json.JSONObject;
  * This class extends {@link SensorData} and stores pressure-specific attributes.
  * The data is stored in the "pressure" table in the database.
  */
-@Entity(tableName = "pressure")
+@Entity(tableName = "pressure", indices = {@Index("uploaded")})
 public class Pressure extends SensorData {
 
     /**

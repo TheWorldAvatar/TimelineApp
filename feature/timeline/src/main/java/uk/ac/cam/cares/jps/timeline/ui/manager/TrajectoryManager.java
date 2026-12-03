@@ -6,14 +6,17 @@ import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.util.Log;
 import android.view.View;
-import android.widget.Toast;
+import android.view.ViewTreeObserver;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ViewModelProvider;
 
-
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.mapbox.bindgen.Expected;
 import com.mapbox.bindgen.None;
 import com.mapbox.bindgen.Value;
@@ -31,12 +34,15 @@ import com.mapbox.maps.Style;
 import com.mapbox.maps.plugin.animation.MapAnimationOptions;
 import com.mapbox.maps.plugin.gestures.GesturesPlugin;
 import com.mapbox.maps.plugin.gestures.GesturesUtils;
+import com.mapbox.maps.CoordinateBounds;
+import com.mapbox.maps.EdgeInsets;
 
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -45,16 +51,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
-import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;   // CHANGE: ADD import (lives in core:ui-impl)
-import uk.ac.cam.cares.jps.timelinemap.R;
-
 import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
-import java.time.LocalDate;
+import uk.ac.cam.cares.jps.timelinemap.R;
+import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 
 /**
  * An UI manager that manages the drawing and removing of trajectories received from server
@@ -73,12 +78,12 @@ public class TrajectoryManager {
     private static final double OTHER_SESSION_OPACITY = 0.3;
 
     private enum ColorMode { TRIP, ACTIVITY }
-    private ColorMode colorMode = ColorMode.ACTIVITY;
+    private ColorMode colorMode = ColorMode.TRIP;
     private TrajectoryByDate currentTrajectory;
     private ActivityTrajectory activityTrajectory;   // activity-split data for the current date
     private LocalDate activityFetchDate;             // date a fetch was already requested for
     private View legendRoot;
-    // CHANGE: the map button is gone, the choice now comes from the Display Options screen through this ViewModel
+    private boolean legendExpanded = true;
     private final DisplayOptionsViewModel displayOptionsViewModel;
     private final MapView mapView;                   // needed by setTrajectoryVisible() outside the constructor
     private boolean trajectoryVisible = true;
@@ -90,6 +95,7 @@ public class TrajectoryManager {
     private boolean paintedActivity = false;   // true while the map shows the activity layer (not the trips layer)
     private String selectedColor;
 
+    private final Map<String, String> tripColors = new HashMap<>();
 
     /**
      * Constructor of the class
@@ -97,48 +103,11 @@ public class TrajectoryManager {
      * @param fragment Host fragment
      * @param mapView  Mapbox map view
      */
-    /*
-    public TrajectoryManager(Fragment fragment, MapView mapView) {
-        trajectoryViewModel = new ViewModelProvider(fragment).get(TrajectoryViewModel.class);
-        normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
-
-        activityColors.put("walking", getColorHex(fragment.requireContext(), com.google.android.material.R.attr.colorPrimary));
-        activityColors.put("still", getColorHex(fragment.requireContext(), R.attr.colorQuaternary));
-        activityColors.put("vehicle", getColorHex(fragment.requireContext(), com.google.android.material.R.attr.colorSecondary));
-        activityColors.put("bike", getColorHex(fragment.requireContext(), com.google.android.material.R.attr.colorTertiary));
-        activityColors.put("default", getColorHex(fragment.requireContext(), R.attr.colorDefault));
-
-        String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
-
-        trajectoryViewModel.trajectory.observe(fragment.getViewLifecycleOwner(), trajectoryByDate -> {
-            trajectoryViewModel.removeAllClicked();
-            if (!trajectoryByDate.getDate().equals(normalBottomSheetViewModel.selectedDate.getValue())) {
-                // trajectoryViewModel.setClicked(null);
-                trajectoryViewModel.setFetching(true);
-                return;
-            }
-
-            mapView.getMapboxMap().getStyle(style -> {
-                // trajectoryViewModel.setClicked(null);
-                removeAllLayers(style);
-                if (!trajectoryByDate.getTrajectoryStr().isEmpty()) {
-                    paintTrajectoryByActivity(style, trajectoryByDate, activityColors, "default");
-                    addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
-                }
-            });
-
-            resetCameraCentre(mapView, trajectoryByDate);
-        });
-    }
-    */
-    // was: activityColors keyed by "walking"/"still"/"vehicle"/"bike"/"default"
-    private final Map<String, String> tripColors = new HashMap<>();
-
     public TrajectoryManager(Fragment fragment, MapView mapView) {
         trajectoryViewModel = new ViewModelProvider(fragment).get(TrajectoryViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
-        // CHANGE: activity-scoped, so it is the same instance DisplayOptionsFragment writes to
+        RecordingViewModel recordingViewModel = new ViewModelProvider(fragment).get(RecordingViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
         this.mapView = mapView;
 
@@ -157,25 +126,50 @@ public class TrajectoryManager {
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
 
-        // Run trip & exposure calculation when requested from Advanced Options
+        // Run the trip agent and exposure calculation periodically when visible and NOT recording
+        new AutoTripRunner(
+                fragment.getViewLifecycleOwner(),
+                tripAgentViewModel,
+                normalBottomSheetViewModel,
+                recordingViewModel.getIsRecording()
+        );
+
+        // "Run Calculation" button on the Developer Options screen (DisplayOptionsFragment, feature:user).
+        // That button only sets a flag in the activity-scoped DisplayOptionsViewModel; nothing used to
+        // listen to it, so no request ever reached the trip agent / exposure calculation agent.
         displayOptionsViewModel.runCalculationRequested.observe(fragment.getViewLifecycleOwner(), requested -> {
-            if (Boolean.TRUE.equals(requested)) {
-                displayOptionsViewModel.clearRunCalculationRequest();
-                tripAgentViewModel.runTripAgent(normalBottomSheetViewModel.selectedDate.getValue());
+            if (!Boolean.TRUE.equals(requested)) {
+                return;
+            }
+            // consume the request straight away: the flag stays true after the settings screen closes, and
+            // this view is recreated when we navigate back, so without this it would re-fire every time
+            displayOptionsViewModel.clearRunCalculationRequest();
+            // same chain as AutoTripRunner: trip agent (process_trajectory_for_timeline), poll until the job
+            // finishes, then exposure-calculation-agent (calculate_exposure_for_timeline). runTripAgent
+            // ignores the call if a run is already in progress, so this cannot overlap the automatic timer.
+            tripAgentViewModel.runTripAgent(normalBottomSheetViewModel.selectedDate.getValue());
+        });
+
+        // drives the button's "Calculating…" / disabled state on the settings screen
+        tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(),
+                running -> displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
+
+        // failures were never surfaced anywhere; show them so a failing agent call is visible
+        tripAgentViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
+            if (error != null) {
+                Toast.makeText(mapView.getContext(), "Calculation failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
 
-        tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(), running ->
-                displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
-
-        // run the trip agent and then the exposure calculation every 5 minutes while this screen is visible
-        new AutoTripRunner(fragment.getViewLifecycleOwner(), tripAgentViewModel, normalBottomSheetViewModel);
-
         // colouring by trips/visits or by activity, chosen on the Display Options screen
         legendRoot = fragment.requireView();
+        setupLegendToggle();
+        setupLegendPositionListener(fragment.getViewLifecycleOwner());
+
         // start from whatever was already chosen (the ViewModel outlives this manager)
         colorMode = toColorMode(displayOptionsViewModel.getTrajectoryView());
         updateModeUi();
+
         // activity-split data arrives separately, only when Activity mode needs it
         trajectoryViewModel.activityTrajectory.observe(fragment.getViewLifecycleOwner(), data -> {
             if (data == null || currentTrajectory == null || !data.getDate().equals(currentTrajectory.getDate())) {
@@ -196,13 +190,10 @@ public class TrajectoryManager {
             activityFetchDate = null;
             if (colorMode == ColorMode.ACTIVITY) {
                 Toast.makeText(mapView.getContext(), "Could not load activity data", Toast.LENGTH_SHORT).show();
-                // CHANGE: fall back through the ViewModel so the toggle on the Display Options screen shows Trips & visits
-                // again too. The observer below then switches the mode, legend and repaints the map.
                 displayOptionsViewModel.setTrajectoryView(DisplayOptionsViewModel.TrajectoryView.TRIPS_AND_VISITS);
             }
         });
 
-        // CHANGE: replaces modeButton.setOnClickListener. Reacts to the choice made on the Display Options screen.
         displayOptionsViewModel.trajectoryView.observe(fragment.getViewLifecycleOwner(), view -> {
             ColorMode newMode = toColorMode(view);
             if (newMode == colorMode) {
@@ -235,6 +226,145 @@ public class TrajectoryManager {
 
             resetCameraCentre(mapView, trajectoryByDate);
         });
+    }
+
+    private void setupLegendToggle() {
+        if (legendRoot == null) {
+            return;
+        }
+        View legendHeader = legendRoot.findViewById(R.id.legend_header);
+        View legendContent = legendRoot.findViewById(R.id.legend_content);
+        View legendChevron = legendRoot.findViewById(R.id.legend_chevron);
+        View legendCard = legendRoot.findViewById(R.id.legend_card);
+        if (legendHeader == null || legendContent == null) {
+            return;
+        }
+
+        legendExpanded = legendContent.getVisibility() == View.VISIBLE;
+        if (legendChevron != null) {
+            legendChevron.setRotation(legendExpanded ? 180f : 0f);
+        }
+
+        legendHeader.setOnClickListener(v -> {
+            legendExpanded = !legendExpanded;
+            legendContent.setVisibility(legendExpanded ? View.VISIBLE : View.GONE);
+            if (legendChevron != null) {
+                legendChevron.animate()
+                        .rotation(legendExpanded ? 180f : 0f)
+                        .setDuration(150)
+                        .start();
+            }
+            if (legendCard != null) {
+                legendCard.post(() -> positionLegendCard(legendCard));
+            }
+        });
+    }
+
+    private void setupLegendPositionListener(LifecycleOwner owner) {
+        if (legendRoot == null) {
+            return;
+        }
+        View legendCard = legendRoot.findViewById(R.id.legend_card);
+        View bottomSheet = legendRoot.findViewById(R.id.bottom_sheet_container);
+        View recordingFab = legendRoot.findViewById(R.id.recording_fab);
+        if (legendCard == null || bottomSheet == null) {
+            return;
+        }
+
+        View.OnLayoutChangeListener layoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                positionLegendCard(legendCard);
+
+        legendCard.addOnLayoutChangeListener(layoutListener);
+        bottomSheet.addOnLayoutChangeListener(layoutListener);
+        if (recordingFab != null) {
+            recordingFab.addOnLayoutChangeListener(layoutListener);
+        }
+
+        try {
+            BottomSheetBehavior<?> behavior = BottomSheetBehavior.from(bottomSheet);
+            BottomSheetBehavior.BottomSheetCallback sheetCallback = new BottomSheetBehavior.BottomSheetCallback() {
+                @Override
+                public void onStateChanged(@NonNull View sheet, int newState) {
+                    positionLegendCard(legendCard);
+                }
+
+                @Override
+                public void onSlide(@NonNull View sheet, float slideOffset) {
+                    positionLegendCard(legendCard);
+                }
+            };
+            behavior.addBottomSheetCallback(sheetCallback);
+            owner.getLifecycle().addObserver(new DefaultLifecycleObserver() {
+                @Override
+                public void onDestroy(@NonNull LifecycleOwner lifecycleOwner) {
+                    behavior.removeBottomSheetCallback(sheetCallback);
+                }
+            });
+        } catch (IllegalArgumentException e) {
+            LOGGER.debug("BottomSheetBehavior not attached to bottom_sheet_container", e);
+        }
+
+        ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+            positionLegendCard(legendCard);
+            return true;
+        };
+        legendRoot.getViewTreeObserver().addOnPreDrawListener(preDrawListener);
+        owner.getLifecycle().addObserver(new DefaultLifecycleObserver() {
+            @Override
+            public void onDestroy(@NonNull LifecycleOwner lifecycleOwner) {
+                ViewTreeObserver vto = legendRoot.getViewTreeObserver();
+                if (vto.isAlive()) {
+                    vto.removeOnPreDrawListener(preDrawListener);
+                }
+            }
+        });
+
+        legendCard.post(() -> positionLegendCard(legendCard));
+    }
+
+    private void positionLegendCard(View legendCard) {
+        if (legendRoot == null || legendCard == null || legendCard.getHeight() == 0) {
+            return;
+        }
+        View bottomSheet = legendRoot.findViewById(R.id.bottom_sheet_container);
+        if (bottomSheet == null || bottomSheet.getHeight() == 0) {
+            return;
+        }
+
+        float density = legendRoot.getResources().getDisplayMetrics().density;
+        float marginPx = 16f * density;
+        float sheetTop = bottomSheet.getY();
+        float desiredBottom = sheetTop - marginPx;
+
+        View recordingFab = legendRoot.findViewById(R.id.recording_fab);
+        if (recordingFab != null
+                && recordingFab.getVisibility() == View.VISIBLE
+                && recordingFab.getWidth() > 0
+                && recordingFab.getHeight() > 0) {
+            float horizGap = 8f * density;
+            float legendLeft = legendCard.getX();
+            float legendRight = legendLeft + legendCard.getWidth();
+            float fabLeft = recordingFab.getX();
+            float fabRight = fabLeft + recordingFab.getWidth();
+            boolean overlapsHorizontally = legendRight + horizGap > fabLeft
+                    && fabRight + horizGap > legendLeft;
+            float fabTop = recordingFab.getY();
+            if (overlapsHorizontally && fabTop < sheetTop && (sheetTop - fabTop) < 140f * density) {
+                desiredBottom = Math.min(desiredBottom, fabTop - marginPx);
+            }
+        }
+
+        View appBar = legendRoot.findViewById(R.id.app_bar_layout);
+        float minTop = appBar != null ? appBar.getBottom() + (8f * density) : (8f * density);
+        float minBottom = minTop + legendCard.getHeight();
+        if (desiredBottom < minBottom) {
+            desiredBottom = minBottom;
+        }
+
+        float targetTranslationY = desiredBottom - legendCard.getBottom();
+        if (Math.abs(legendCard.getTranslationY() - targetTranslationY) > 0.5f) {
+            legendCard.setTranslationY(targetTranslationY);
+        }
     }
 
     public void setTrajectoryVisible(boolean visible) {
@@ -285,8 +415,6 @@ public class TrajectoryManager {
                             Feature feature = clickedFeature.getFeature();
 
                             if (paintedActivity) {
-                                // Activity features have their own ids, so map the tap onto the trips
-                                // segment the bottom sheet knows about and select that one.
                                 TrajectorySegment tripSegment = resolveTripSegment(feature, point);
                                 if (tripSegment != null) {
                                     trajectoryViewModel.setClickedSegment(tripSegment.getId(), tripSegment.getSessionId());
@@ -771,13 +899,13 @@ public class TrajectoryManager {
         return view == DisplayOptionsViewModel.TrajectoryView.ACTIVITY ? ColorMode.ACTIVITY : ColorMode.TRIP;
     }
 
-    /** Updates the legend to match the colour mode. (The toggle itself now lives on the Display Options screen.) */
+    /** Updates the legend to match the colour mode. */
     private void updateModeUi() {
         boolean activity = colorMode == ColorMode.ACTIVITY;
 
         String[] labels = activity
-                ? new String[]{"Walking", "Still", "Vehicle", "Bicycle", "Lost signal"}
-                : new String[]{"Visit", "Trip", "", "", ""};
+                ? new String[]{"Walking", "Dwell", "Vehicle", "Bicycle", "Lost signal"}
+                : new String[]{"Dwell", "Trip", "", "", ""};
         String[] colors = activity
                 ? new String[]{activityColors.get("walking"), activityColors.get("still"),
                 activityColors.get("vehicle"), activityColors.get("bike"), activityColors.get("lost_signal")}
@@ -788,6 +916,9 @@ public class TrajectoryManager {
         int[] texts = {R.id.legend_text_1, R.id.legend_text_2, R.id.legend_text_3, R.id.legend_text_4, R.id.legend_text_5};
         for (int i = 0; i < rows.length; i++) {
             View row = legendRoot.findViewById(rows[i]);
+            if (row == null) {
+                continue;
+            }
             if (colors[i] == null) {
                 row.setVisibility(View.GONE);
                 continue;
@@ -798,13 +929,9 @@ public class TrajectoryManager {
             ((TextView) legendRoot.findViewById(texts[i])).setText(labels[i]);
         }
 
-        // Keep the bottom of the legend card 16dp above the bottom sheet regardless of 1-row vs 3-row height
         View legendCard = legendRoot.findViewById(R.id.legend_card);
         if (legendCard != null) {
-            legendCard.post(() -> {
-                float gapPx = 16f * legendCard.getResources().getDisplayMetrics().density;
-                legendCard.setTranslationY(-(legendCard.getHeight() / 2f + gapPx));
-            });
+            legendCard.post(() -> positionLegendCard(legendCard));
         }
     }
 
@@ -940,11 +1067,9 @@ public class TrajectoryManager {
 
             this.layerId = "trajectory_layer_" + mode;
 
-
             JSONArray colorExpression = new JSONArray();
             colorExpression.put("match");
             colorExpression.put(new JSONArray().put("get").put("activity_type"));
-
 
             for (Map.Entry<String, String> entry : activityColors.entrySet()) {
                 if (!entry.getKey().equals("default")) {
@@ -952,7 +1077,6 @@ public class TrajectoryManager {
                     colorExpression.put(entry.getValue());
                 }
             }
-
 
             colorExpression.put(activityColors.get("default"));
             baseColorExpression = colorExpression;
@@ -964,7 +1088,6 @@ public class TrajectoryManager {
         } catch (JSONException e) {
             throw new RuntimeException(e);
         }
-
 
         Expected<String, None> layerSuccess = style.addStyleLayer(
                 Objects.requireNonNull(Value.fromJson(layerJson.toString()).getValue()),
@@ -1037,27 +1160,119 @@ public class TrajectoryManager {
     }
 
     private void resetCameraCentre(MapView mapView, JSONArray bbox) {
-        mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
-            Point newCenter = getBBoxCenter(bbox);
-            if (newCenter == null) {
-                return null;
+        if (bbox == null || bbox.length() < 4) {
+            return;
+        }
+        try {
+            double lng1 = bbox.getDouble(0);
+            double lat1 = bbox.getDouble(1);
+            double lng2 = bbox.getDouble(2);
+            double lat2 = bbox.getDouble(3);
+
+            double minLng = Math.min(lng1, lng2);
+            double maxLng = Math.max(lng1, lng2);
+            double minLat = Math.min(lat1, lat2);
+            double maxLat = Math.max(lat1, lat2);
+
+            Runnable applyCamera = () -> {
+                if (Math.abs(maxLng - minLng) < 1e-5 && Math.abs(maxLat - minLat) < 1e-5) {
+                    mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
+                        plugin.flyTo(new CameraOptions.Builder()
+                                        .center(Point.fromLngLat(minLng, minLat))
+                                        .zoom(15.5)
+                                        .build(),
+                                new MapAnimationOptions.Builder().duration(1500).build(),
+                                null);
+                        return null;
+                    });
+                    return;
+                }
+
+                CoordinateBounds bounds = new CoordinateBounds(
+                        Point.fromLngLat(minLng, minLat),
+                        Point.fromLngLat(maxLng, maxLat),
+                        false
+                );
+                float dp = mapView.getResources().getDisplayMetrics().density;
+                EdgeInsets padding = new EdgeInsets(
+                        110.0 * dp, // top: clear top bar
+                        48.0 * dp,  // left
+                        240.0 * dp, // bottom: clear bottom sheet peek
+                        48.0 * dp   // right
+                );
+
+                CameraOptions fittedCamera = mapView.getMapboxMap().cameraForCoordinateBounds(
+                        bounds,
+                        padding,
+                        0.0,   // bearing
+                        0.0,   // pitch
+                        16.0,  // maxZoom cap so short segments don't over-zoom
+                        null
+                );
+
+                mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
+                    plugin.flyTo(
+                            fittedCamera,
+                            new MapAnimationOptions.Builder().duration(1500).build(),
+                            null
+                    );
+                    return null;
+                });
+            };
+
+            if (mapView.getWidth() > 0 && mapView.getHeight() > 0) {
+                applyCamera.run();
+            } else {
+                mapView.post(applyCamera);
             }
-            plugin.flyTo(new CameraOptions.Builder()
-                            .center(newCenter)
-                            .build(),
-                    new MapAnimationOptions.Builder().duration(2000).build(),
-                    null);
-            return null;
-        });
+        } catch (JSONException e) {
+            LOGGER.info("Invalid trajectory bbox, skipping camera fit");
+        }
     }
 
     private void resetCameraCentre(MapView mapView, TrajectoryByDate trajectoryByDate) {
         try {
             JSONObject jsonObject = new JSONObject(trajectoryByDate.getTrajectoryStr());
-            JSONArray bbox = jsonObject.getJSONArray("bbox");
+            JSONArray bbox = jsonObject.optJSONArray("bbox");
+            if (bbox != null && bbox.length() >= 4) {
+                resetCameraCentre(mapView, bbox);
+                return;
+            }
+        } catch (JSONException ignored) {
+        }
 
-            resetCameraCentre(mapView, bbox);
-        } catch (JSONException e) {
+        // Fallback: compute union bbox from segment bboxes if root "bbox" is missing
+        double minLng = Double.POSITIVE_INFINITY;
+        double minLat = Double.POSITIVE_INFINITY;
+        double maxLng = Double.NEGATIVE_INFINITY;
+        double maxLat = Double.NEGATIVE_INFINITY;
+        boolean found = false;
+
+        for (TrajectorySegment seg : trajectoryByDate.getTrajectorySegments()) {
+            JSONArray segBox = seg.getBbox();
+            if (segBox == null || segBox.length() < 4) continue;
+            try {
+                double lng1 = segBox.getDouble(0);
+                double lat1 = segBox.getDouble(1);
+                double lng2 = segBox.getDouble(2);
+                double lat2 = segBox.getDouble(3);
+                minLng = Math.min(minLng, Math.min(lng1, lng2));
+                maxLng = Math.max(maxLng, Math.max(lng1, lng2));
+                minLat = Math.min(minLat, Math.min(lat1, lat2));
+                maxLat = Math.max(maxLat, Math.max(lat1, lat2));
+                found = true;
+            } catch (JSONException ignored) {
+            }
+        }
+
+        if (found) {
+            JSONArray unionBox = new JSONArray();
+            try {
+                unionBox.put(minLng).put(minLat).put(maxLng).put(maxLat);
+                resetCameraCentre(mapView, unionBox);
+            } catch (JSONException ignored) {
+            }
+        } else {
             LOGGER.info("No trajectory retrieved, no need to reset camera");
         }
     }

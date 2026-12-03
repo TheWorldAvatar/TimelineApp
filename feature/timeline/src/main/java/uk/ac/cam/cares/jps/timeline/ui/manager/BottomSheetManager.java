@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Locale;
 
 import uk.ac.cam.cares.jps.login.AccountException;
 import uk.ac.cam.cares.jps.sensor.source.state.SensorCollectionStateException;
@@ -61,8 +62,7 @@ import uk.ac.cam.cares.jps.timeline.viewmodel.UserPhoneViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
 
 /**
- * A UI manager that manages bottom sheets on screen and switches between different bottom sheets
- * based on the state.
+ * A UI manager that manages bottom sheets on screen and switches between them based on state.
  */
 public class BottomSheetManager {
     private final TrajectoryViewModel trajectoryViewModel;
@@ -70,6 +70,7 @@ public class BottomSheetManager {
     private final UserPhoneViewModel userPhoneViewModel;
     private final NormalBottomSheetViewModel normalBottomSheetViewModel;
     private final ExposureFeatureInfoViewModel exposureFeatureInfoViewModel;
+
     private final Logger LOGGER = Logger.getLogger(BottomSheetManager.class);
     private final FragmentManager fragmentManager;
     private final BottomSheetBehavior<LinearLayoutCompat> bottomSheetBehavior;
@@ -82,12 +83,13 @@ public class BottomSheetManager {
     private final MaterialAlertDialogBuilder sessionExpiredDialog;
     private final GreyOutDecorator greyOutDecorator;
 
-    // Floating map controls anchored to the bottom sheet
+    // Floating map controls that fade as the sheet expands
     private final View legendCard;
     private final View recordingFab;
 
-    // trip detail bubble
+    // Trip detail bubble
     private final View tripDetailBubble;
+    private final TextView tripDetailEyebrowTv;
     private final TextView tripDetailIdTv;
     private final TextView tripDetailDistanceTv;
     private final View tripDetailTableHeaderGroup;
@@ -100,11 +102,11 @@ public class BottomSheetManager {
 
     private final List<ResultPage> resultPages = new ArrayList<>();
     private int currentPageIndex = 0;
-
-    // track which trip is currently displayed, so a stale response can't overwrite a newer click
     private TrajectorySegment pendingSegment;
+    /** True while a (re)fetch for pendingSegment is running; cached results may be on screen meanwhile. */
+    private boolean refreshing;
 
-    // swipe / scroll handling
+    // Swipe / scroll handling
     private static final int AXIS_NONE = 0, AXIS_HORIZONTAL = 1, AXIS_VERTICAL = 2;
     private static final float VERTICAL_BIAS = 1.5f;
     private int axisLock = AXIS_NONE;
@@ -114,12 +116,14 @@ public class BottomSheetManager {
     private boolean scrolledVertically = false;
     private final int touchSlop;
     private final int swipeThresholdPx;
-
     private final View.OnTouchListener swipeListener;
 
     private static final Pattern DISTANCE_KEY_PATTERN =
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern STRICT_DISTANCE_KEY =
+            Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
     private static final String EMPTY_CELL = "–";
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
     private static final class ResultPage {
         final String dataset;
@@ -141,6 +145,7 @@ public class BottomSheetManager {
         userPhoneViewModel = new ViewModelProvider(fragment).get(UserPhoneViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
+
         lifecycleOwner = fragment.getViewLifecycleOwner();
         context = fragment.requireContext();
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
@@ -157,11 +162,13 @@ public class BottomSheetManager {
         recordingFab = rootView.findViewById(R.id.recording_fab);
 
         tripDetailBubble = rootView.findViewById(R.id.trip_detail_bubble);
+        tripDetailEyebrowTv = rootView.findViewById(R.id.trip_detail_eyebrow_tv);
         tripDetailIdTv = rootView.findViewById(R.id.trip_detail_id_tv);
         tripDetailDistanceTv = rootView.findViewById(R.id.trip_detail_distance_tv);
         tripDetailBubble.findViewById(R.id.trip_detail_close_bt)
                 .setOnClickListener(v -> trajectoryViewModel.removeAllClicked());
         tripDetailScroll = tripDetailBubble.findViewById(R.id.trip_detail_scroll);
+
         tripDetailTableHeaderGroup = tripDetailBubble.findViewById(R.id.trip_detail_table_header_group);
         tripDetailTableHeader = tripDetailBubble.findViewById(R.id.trip_detail_table_header);
         tripDetailTableRows = tripDetailBubble.findViewById(R.id.trip_detail_table_rows);
@@ -178,61 +185,82 @@ public class BottomSheetManager {
         tripDetailDistanceTv.setOnTouchListener(swipeListener);
         tripDetailTableRows.setOnTouchListener(swipeListener);
 
-        setupBottomSheetBehaviorCallbacks();
+        setupBottomSheetBehavior();
         initBottomSheet();
     }
 
-    private void setupBottomSheetBehaviorCallbacks() {
+    private void setupBottomSheetBehavior() {
         bottomSheetBehavior.addBottomSheetCallback(new BottomSheetBehavior.BottomSheetCallback() {
             @Override
             public void onStateChanged(@NonNull View bottomSheet, int newState) {
+                if (newState == BottomSheetBehavior.STATE_EXPANDED) {
+                    setFloatingControlsAlpha(0f);
+                } else if (newState == BottomSheetBehavior.STATE_COLLAPSED
+                        || newState == BottomSheetBehavior.STATE_HALF_EXPANDED) {
+                    setFloatingControlsAlpha(1f);
+                }
                 updateSessionsBottomPadding();
             }
 
             @Override
             public void onSlide(@NonNull View bottomSheet, float slideOffset) {
-                float alpha = slideOffset > 0.5f
-                        ? Math.max(0f, 1f - (slideOffset - 0.5f) * 4f)
-                        : 1f;
-                int visibility = alpha <= 0.02f ? View.INVISIBLE : View.VISIBLE;
-                if (legendCard != null) {
-                    legendCard.setAlpha(alpha);
-                    legendCard.setVisibility(visibility);
-                }
-                if (recordingFab != null) {
-                    recordingFab.setAlpha(alpha);
-                    recordingFab.setVisibility(visibility);
-                }
+                float halfRatio = bottomSheetBehavior.getHalfExpandedRatio();
+                float fade = 1f - Math.max(0f, Math.min(1f, (slideOffset - halfRatio) / 0.25f));
+                setFloatingControlsAlpha(fade);
                 updateSessionsBottomPadding();
             }
         });
     }
 
-    private void updateSessionsBottomPadding() {
-        if (normalBottomSheet == null) return;
-        View sheetRoot = normalBottomSheet.getBottomSheet();
-        RecyclerView sessionsRv = sheetRoot.findViewById(R.id.sessions_recycler_view);
-        if (sessionsRv == null) return;
+    private void setFloatingControlsAlpha(float alpha) {
+        int visibility = alpha <= 0.02f ? View.INVISIBLE : View.VISIBLE;
+        if (legendCard != null) {
+            legendCard.setAlpha(alpha);
+            legendCard.setVisibility(visibility);
+        }
+        if (recordingFab != null) {
+            recordingFab.setAlpha(alpha);
+            recordingFab.setVisibility(visibility);
+        }
+    }
 
-        int sheetTop = bottomSheetContainer.getTop();
-        int parentHeight = ((View) bottomSheetContainer.getParent()).getHeight();
-        int extraBottom = (sheetTop > 0 && parentHeight > sheetTop)
-                ? Math.max(dp(24), bottomSheetContainer.getHeight() - (parentHeight - sheetTop) + dp(24))
-                : dp(24);
-        sessionsRv.setClipToPadding(false);
-        sessionsRv.setPadding(sessionsRv.getPaddingLeft(), sessionsRv.getPaddingTop(),
-                sessionsRv.getPaddingRight(), extraBottom);
+    private void updateSessionsBottomPadding() {
+        if (normalBottomSheet == null || normalBottomSheet.getBottomSheet() == null) return;
+        RecyclerView sessionsRv = normalBottomSheet.getBottomSheet().findViewById(R.id.sessions_recycler_view);
+        if (sessionsRv == null) return;
+        int desiredBottom = Math.max(0, bottomSheetContainer.getTop()) + dp(24);
+        if (sessionsRv.getPaddingBottom() != desiredBottom) {
+            sessionsRv.setPadding(
+                    sessionsRv.getPaddingLeft(),
+                    sessionsRv.getPaddingTop(),
+                    sessionsRv.getPaddingRight(),
+                    desiredBottom
+            );
+        }
+    }
+
+    private void configureDragHandle(BottomSheet sheet) {
+        View handle = sheet.getBottomSheet().findViewById(R.id.drag_handle);
+        if (handle == null) return;
+        handle.setOnClickListener(v -> {
+            int state = bottomSheetBehavior.getState();
+            if (state == BottomSheetBehavior.STATE_COLLAPSED) {
+                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
+            } else if (state == BottomSheetBehavior.STATE_HALF_EXPANDED) {
+                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+            } else {
+                bottomSheetBehavior.setState(BottomSheetBehavior.STATE_COLLAPSED);
+            }
+        });
     }
 
     private void initBottomSheet() {
         initNormalBottomSheet();
         initErrorBottomSheet();
-
         connectionViewModel.getHasConnection().observe(lifecycleOwner, hasConnection -> {
             if (hasConnection) {
                 setBottomSheet(normalBottomSheet);
                 trajectoryViewModel.getTrajectory(normalBottomSheetViewModel.selectedDate.getValue());
-                bottomSheetContainer.post(this::updateSessionsBottomPadding);
             } else {
                 errorBottomSheet.setErrorType(ErrorBottomSheet.ErrorType.CONNECTION_ERROR);
                 setAndExtendBottomSheet(errorBottomSheet);
@@ -243,62 +271,18 @@ public class BottomSheetManager {
 
     private void initNormalBottomSheet() {
         normalBottomSheet = new NormalBottomSheet(context, trajectoryViewModel);
-        configureDragHandleAndScrolling();
+        configureDragHandle(normalBottomSheet);
         configureDateSelection();
         configureTrajectoryRetrieval();
         configureSummary();
         configureExposureFeatureInfo();
     }
 
-    private void configureDragHandleAndScrolling() {
-        View sheetRoot = normalBottomSheet.getBottomSheet();
-        View dragHandle = sheetRoot.findViewById(R.id.drag_handle);
-        if (dragHandle != null) {
-            dragHandle.setOnClickListener(v -> {
-                int state = bottomSheetBehavior.getState();
-                if (state == BottomSheetBehavior.STATE_COLLAPSED) {
-                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
-                } else if (state == BottomSheetBehavior.STATE_HALF_EXPANDED) {
-                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_EXPANDED);
-                } else {
-                    bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
-                }
-            });
-        }
-
-        RecyclerView sessionsRv = sheetRoot.findViewById(R.id.sessions_recycler_view);
-        if (sessionsRv != null) {
-            sessionsRv.addOnItemTouchListener(new RecyclerView.OnItemTouchListener() {
-                private float startY;
-
-                @Override
-                public boolean onInterceptTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                        startY = e.getY();
-                        if (rv.canScrollVertically(-1) || rv.canScrollVertically(1)) {
-                            rv.getParent().requestDisallowInterceptTouchEvent(true);
-                        }
-                    } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                        float dy = e.getY() - startY;
-                        boolean pullingDownAtTop = dy > 0 && !rv.canScrollVertically(-1);
-                        rv.getParent().requestDisallowInterceptTouchEvent(!pullingDownAtTop);
-                    }
-                    return false;
-                }
-
-                @Override
-                public void onTouchEvent(@NonNull RecyclerView rv, @NonNull MotionEvent e) {
-                }
-
-                @Override
-                public void onRequestDisallowInterceptTouchEvent(boolean disallowIntercept) {
-                }
-            });
-        }
-    }
-
     private void configureTrajectoryRetrieval() {
-        trajectoryViewModel.isFetchingTrajectory.observe(lifecycleOwner, normalBottomSheet::showFetchingAnimation);
+        trajectoryViewModel.isFetchingTrajectory.observe(lifecycleOwner, isFetching -> {
+            normalBottomSheet.showFetchingAnimation(isFetching);
+            bottomSheetContainer.post(this::updateSessionsBottomPadding);
+        });
     }
 
     private void configureSummary() {
@@ -307,45 +291,72 @@ public class BottomSheetManager {
             List<Session> uniqueSessions = trajectoryByDate.getSessions();
             if (trajectoryByDate.getDate().equals(normalBottomSheetViewModel.selectedDate.getValue())) {
                 normalBottomSheet.updateSummaryView(activityItemSummaryList);
-                normalBottomSheet.updateSessionsList(uniqueSessions, null);
+                normalBottomSheet.updateSessionsList(uniqueSessions, trajectoryViewModel.clickedSegment.getValue());
                 bottomSheetContainer.post(this::updateSessionsBottomPadding);
             }
         });
 
-        trajectoryViewModel.clickedSegment.observe(lifecycleOwner, clickedId -> {
-            normalBottomSheet.highlightClickedSegment(clickedId);
-            updateTripDetailBubble(clickedId);
-            if (clickedId != null && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
+        trajectoryViewModel.clickedSegment.observe(lifecycleOwner, clickedSegment -> {
+            normalBottomSheet.highlightClickedSegment(clickedSegment);
+            if (clickedSegment != null && bottomSheetBehavior.getState() == BottomSheetBehavior.STATE_EXPANDED) {
                 bottomSheetBehavior.setState(BottomSheetBehavior.STATE_HALF_EXPANDED);
             }
+            updateTripDetailBubble(clickedSegment);
         });
     }
 
     private void configureExposureFeatureInfo() {
-        exposureFeatureInfoViewModel.timelineResults.observe(lifecycleOwner, json -> {
-            if (json == null || pendingSegment == null) return;
-            resultPages.clear();
-            try {
-                JSONObject group = findMatchingGroup(new JSONArray(json), pendingSegment);
-                if (group != null) {
-                    tripDetailIdTv.setText(formatTripKey(group.getString("key")));
-                    buildResultPages(group.getJSONObject("results"));
-                } else {
-                    tripDetailIdTv.setText("");
-                }
-            } catch (JSONException e) {
-                LOGGER.error("Failed to parse exposure timeline results: " + e.getMessage(), e);
-            }
+        exposureFeatureInfoViewModel.timelineResults.observe(lifecycleOwner, result -> {
+            if (result == null || pendingSegment == null) return;
+            // A late reply for a segment the user has since left: ignore it (it is already in the cache for next time)
+            if (result.lowerbound != pendingSegment.getStartTime() || result.upperbound != pendingSegment.getEndTime()) return;
+
+            // Remember which dataset page is open so the refresh does not flip the user back to page 1
+            String openDataset = resultPages.isEmpty() ? null : resultPages.get(currentPageIndex).dataset;
+
+            refreshing = false;
+            renderResult(result.json, pendingSegment);
+
             currentPageIndex = 0;
+            if (openDataset != null) {
+                for (int i = 0; i < resultPages.size(); i++) {
+                    if (resultPages.get(i).dataset.equals(openDataset)) { currentPageIndex = i; break; }
+                }
+            }
             showCurrentPage();
         });
 
         exposureFeatureInfoViewModel.error.observe(lifecycleOwner, error -> {
             if (error != null) {
-                resultPages.clear();
+                refreshing = false;
+                // Deliberately NOT clearing resultPages: if cached results are showing, keep them rather than
+                // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
                 showCurrentPage();
             }
         });
+    }
+
+    /**
+     * Parses a /timeline reply and fills resultPages for the given segment.
+     * @return true if the reply contained a group matching the segment
+     */
+    private boolean renderResult(String json, TrajectorySegment segment) {
+        resultPages.clear();
+        try {
+            JSONObject group = findMatchingGroup(new JSONArray(json), segment);
+            if (group != null) {
+                String activityLabel = formatActivityLabel(segment);
+                tripDetailIdTv.setText(activityLabel != null
+                        ? activityLabel
+                        : formatTripKey(group.getString("key")));
+                buildResultPages(group.getJSONObject("results"));
+                return true;
+            }
+            tripDetailIdTv.setText(fallbackSegmentTitle(segment));
+        } catch (JSONException e) {
+            LOGGER.error("Failed to parse exposure timeline results: " + e.getMessage(), e);
+        }
+        return false;
     }
 
     private void buildResultPages(JSONObject results) throws JSONException {
@@ -362,9 +373,6 @@ public class BottomSheetManager {
         return key.equals("collapse") || key.equals("display_order");
     }
 
-    private static final Pattern STRICT_DISTANCE_KEY =
-            Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
-
     private static final class Leaf {
         final List<String> path;
         final String value;
@@ -375,18 +383,20 @@ public class BottomSheetManager {
         }
     }
 
-    private void collectLeaves(JSONObject node, List<String> path, List<Leaf> out) throws JSONException {
+    private void collectLeaves(JSONObject node, List<String> path, List<Leaf> out) {
         Iterator<String> keys = node.keys();
         while (keys.hasNext()) {
             String key = keys.next();
             if (isControlKey(key)) continue;
-            Object val = node.get(key);
+            Object child = node.opt(key);
+            if (child == null || child == JSONObject.NULL || child instanceof JSONArray) continue;
+
             List<String> next = new ArrayList<>(path);
             next.add(key);
-            if (val instanceof JSONObject) {
-                collectLeaves((JSONObject) val, next, out);
+            if (child instanceof JSONObject) {
+                collectLeaves((JSONObject) child, next, out);
             } else {
-                out.add(new Leaf(next, String.valueOf(val)));
+                out.add(new Leaf(next, String.valueOf(child)));
             }
         }
     }
@@ -438,14 +448,17 @@ public class BottomSheetManager {
         distances.sort(BottomSheetManager::compareDistanceKeys);
         List<String[]> rows = new ArrayList<>();
         for (String distance : distances) rows.add(valuesByDistance.get(distance));
-
         return new ResultPage(dataset, calcNames, distances, rows);
     }
 
     private void showCurrentPage() {
         boolean hasPages = !resultPages.isEmpty();
-        tripDetailPrevBt.setEnabled(hasPages);
-        tripDetailNextBt.setEnabled(hasPages);
+        boolean canSwitch = resultPages.size() > 1;
+        tripDetailPrevBt.setEnabled(canSwitch);
+        tripDetailNextBt.setEnabled(canSwitch);
+        tripDetailPrevBt.setAlpha(canSwitch ? 1.0f : 0.35f);
+        tripDetailNextBt.setAlpha(canSwitch ? 1.0f : 0.35f);
+
         tripDetailTableHeader.removeAllViews();
         tripDetailTableRows.removeAllViews();
         tripDetailScroll.scrollTo(0, 0);
@@ -453,7 +466,7 @@ public class BottomSheetManager {
         if (!hasPages) {
             tripDetailTableHeaderGroup.setVisibility(View.GONE);
             tripDetailDistanceTv.setVisibility(View.VISIBLE);
-            tripDetailDistanceTv.setText("No exposure data");
+            tripDetailDistanceTv.setText(refreshing ? "Loading exposure summary…" : "No exposure data");
             tripDetailPageIndicatorTv.setText("");
             return;
         }
@@ -462,7 +475,7 @@ public class BottomSheetManager {
         tripDetailDistanceTv.setVisibility(View.GONE);
         tripDetailTableHeaderGroup.setVisibility(View.VISIBLE);
 
-        tripDetailTableHeader.addView(makeCell("Distance", true, false));
+        tripDetailTableHeader.addView(makeCell("Buffer", true, false));
         for (String calc : page.calcNames) {
             tripDetailTableHeader.addView(makeCell(calc, true, true));
         }
@@ -470,15 +483,19 @@ public class BottomSheetManager {
         for (int r = 0; r < page.distances.size(); r++) {
             LinearLayout row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(6), 0, dp(6));
+            row.setPadding(0, dp(7), 0, dp(7));
             row.setOnTouchListener(swipeListener);
+
             row.addView(makeCell(page.distances.get(r), false, false));
             for (String value : page.rows.get(r)) {
                 row.addView(makeCell(value, false, true));
             }
             tripDetailTableRows.addView(row);
         }
-        tripDetailPageIndicatorTv.setText(page.dataset);
+
+        // "updating…" tells the user these are earlier results while the fresh ones are fetched
+        tripDetailPageIndicatorTv.setText(page.dataset + " · " + (currentPageIndex + 1) + " / " + resultPages.size()
+                + (refreshing ? " · updating…" : ""));
     }
 
     private TextView makeCell(String text, boolean header, boolean valueColumn) {
@@ -486,11 +503,14 @@ public class BottomSheetManager {
         tv.setLayoutParams(new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, valueColumn ? 1.1f : 0.9f));
         tv.setText(text);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, header ? 13 : 14);
+        tv.setFontFeatureSettings("tnum");
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, header ? 11 : 13);
         tv.setGravity(valueColumn ? Gravity.END : Gravity.START);
         if (header) {
             tv.setTypeface(null, Typeface.BOLD);
-            tv.setAlpha(0.7f);
+            tv.setAlpha(0.75f);
+        } else if (!valueColumn) {
+            tv.setTypeface(null, Typeface.BOLD);
         }
         tv.setOnTouchListener(swipeListener);
         return tv;
@@ -502,18 +522,80 @@ public class BottomSheetManager {
 
     private void updateTripDetailBubble(TrajectorySegment clickedSegment) {
         if (clickedSegment != null) {
-            tripDetailIdTv.setText("Loading…");
+            if (tripDetailEyebrowTv != null) {
+                String range = formatTimeRange(clickedSegment.getStartTime(), clickedSegment.getEndTime());
+                String base = context.getString(R.string.exposure_summary_eyebrow);
+                tripDetailEyebrowTv.setText(range.isEmpty() ? base : base + " · " + range);
+            }
+            tripDetailIdTv.setText(fallbackSegmentTitle(clickedSegment));
             tripDetailTableHeaderGroup.setVisibility(View.GONE);
             tripDetailTableHeader.removeAllViews();
             tripDetailTableRows.removeAllViews();
             tripDetailDistanceTv.setVisibility(View.VISIBLE);
-            tripDetailDistanceTv.setText("");
+            tripDetailDistanceTv.setText("Loading exposure summary…");
+            tripDetailPageIndicatorTv.setText("");
+            tripDetailPrevBt.setEnabled(false);
+            tripDetailNextBt.setEnabled(false);
+            tripDetailPrevBt.setAlpha(0.35f);
+            tripDetailNextBt.setAlpha(0.35f);
             tripDetailBubble.setVisibility(View.VISIBLE);
+
             pendingSegment = clickedSegment;
+            refreshing = true;
+            resultPages.clear();
+            currentPageIndex = 0;
+
+            // Show the last results we got for this segment straight away (if any), then refresh in the background
+            String cached = exposureFeatureInfoViewModel.getCachedTimelineResults(
+                    clickedSegment.getStartTime(), clickedSegment.getEndTime());
+            if (cached != null && renderResult(cached, clickedSegment)) {
+                showCurrentPage();
+            }
             exposureFeatureInfoViewModel.getTimelineResults(clickedSegment.getStartTime(), clickedSegment.getEndTime());
         } else {
+            pendingSegment = null;
+            refreshing = false;
+            exposureFeatureInfoViewModel.cancelPendingRequests();
             tripDetailBubble.setVisibility(View.GONE);
         }
+    }
+
+    private String fallbackSegmentTitle(TrajectorySegment segment) {
+        if (segment == null) return "";
+        String activityLabel = formatActivityLabel(segment);
+        if (activityLabel != null) return activityLabel;
+        return segment.getTrip() == 0 ? "Dwell" : "Trip " + segment.getTrip();
+    }
+
+    private String formatActivityLabel(TrajectorySegment segment) {
+        if (segment == null || segment.getActivityType() == null) return null;
+        switch (segment.getActivityType().trim().toLowerCase(Locale.ROOT)) {
+            case "walking":
+                return "Walking";
+            case "vehicle":
+                return "Vehicle";
+            case "bike":
+                return "Cycling";
+            case "still":
+                return "Dwell";
+            case "lost_signal":
+                return "Lost signal";
+            case "":
+            case "unknown":
+            case "null":
+                return null;
+            default:
+                String clean = segment.getActivityType().replace('_', ' ').trim();
+                return Character.toUpperCase(clean.charAt(0)) + clean.substring(1);
+        }
+    }
+
+    private String formatTimeRange(long startMs, long endMs) {
+        if (startMs <= 0 || endMs <= 0) return "";
+        ZoneId zone = ZoneId.systemDefault();
+        String start = Instant.ofEpochMilli(startMs).atZone(zone).format(TIME_FMT);
+        String end = Instant.ofEpochMilli(endMs).atZone(zone).format(TIME_FMT);
+        return start + " – " + end;
     }
 
     private JSONObject findMatchingGroup(JSONArray groups, TrajectorySegment segment) throws JSONException {
@@ -521,6 +603,7 @@ public class BottomSheetManager {
         for (int i = 0; i < groups.length(); i++) {
             JSONObject group = groups.getJSONObject(i);
             if (group.getInt("trip") != tripIndex) continue;
+
             if (tripIndex == 0) {
                 Instant groupStart = Instant.parse(group.getString("lowerbound"));
                 Instant groupEnd = Instant.parse(group.getString("upperbound"));
@@ -537,6 +620,7 @@ public class BottomSheetManager {
     private void configureDateSelection() {
         normalBottomSheet.getBottomSheet().findViewById(R.id.date_left_bt).setOnClickListener(view ->
                 normalBottomSheetViewModel.setToLastDate());
+
         normalBottomSheet.getBottomSheet().findViewById(R.id.date_right_bt).setOnClickListener(view ->
                 normalBottomSheetViewModel.setToNextDate());
 
@@ -561,6 +645,7 @@ public class BottomSheetManager {
             Toast.makeText(context, "Couldn't load dates with data. Will retry next time.", Toast.LENGTH_LONG).show();
             normalBottomSheetViewModel.clearDatesError();
         });
+
         normalBottomSheetViewModel.getDatesWithTrajectory(currentUtcOffsetId());
     }
 
@@ -580,6 +665,7 @@ public class BottomSheetManager {
 
     private void initErrorBottomSheet() {
         errorBottomSheet = new ErrorBottomSheet(context, connectionViewModel, userPhoneViewModel);
+        configureDragHandle(errorBottomSheet);
         userPhoneViewModel.getError().observe(lifecycleOwner, error -> {
             if (error == null) {
                 return;
@@ -608,6 +694,7 @@ public class BottomSheetManager {
     private void setBottomSheet(BottomSheet bottomSheet) {
         bottomSheetContainer.removeAllViews();
         bottomSheetContainer.addView(bottomSheet.getBottomSheet(), MATCH_PARENT, MATCH_PARENT);
+        bottomSheetContainer.post(this::updateSessionsBottomPadding);
     }
 
     private void setAndExtendBottomSheet(BottomSheet bottomSheet) {
@@ -621,7 +708,7 @@ public class BottomSheetManager {
 
     private String formatTripKey(String key) {
         if (key == null || key.isEmpty()) return key;
-        if (key.startsWith("stay")) return "Stay";
+        if (key.startsWith("stay")) return "Dwell";
         String withSpace = key.replace("-", " ");
         return Character.toUpperCase(withSpace.charAt(0)) + withSpace.substring(1);
     }
@@ -665,6 +752,7 @@ public class BottomSheetManager {
                 scrolledVertically = false;
                 tripDetailScroll.requestDisallowInterceptTouchEvent(true);
                 return true;
+
             case MotionEvent.ACTION_MOVE:
                 float dx = event.getRawX() - swipeStartX;
                 float dy = event.getRawY() - swipeStartY;
@@ -680,6 +768,7 @@ public class BottomSheetManager {
                 }
                 lastTouchY = event.getRawY();
                 return true;
+
             case MotionEvent.ACTION_UP:
                 float diffX = event.getRawX() - swipeStartX;
                 float diffY = event.getRawY() - swipeStartY;
@@ -692,6 +781,7 @@ public class BottomSheetManager {
                 axisLock = AXIS_NONE;
                 tripDetailScroll.requestDisallowInterceptTouchEvent(false);
                 return true;
+
             case MotionEvent.ACTION_CANCEL:
                 axisLock = AXIS_NONE;
                 tripDetailScroll.requestDisallowInterceptTouchEvent(false);

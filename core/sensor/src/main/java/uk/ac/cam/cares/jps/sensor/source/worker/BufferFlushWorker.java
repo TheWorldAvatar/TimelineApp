@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.worker;
 
 import android.content.Context;
+
 import androidx.annotation.NonNull;
 import androidx.hilt.work.HiltWorker;
 import androidx.work.Worker;
@@ -9,23 +10,21 @@ import androidx.work.WorkerParameters;
 import org.apache.log4j.Logger;
 import org.json.JSONArray;
 
+import java.util.Map;
+
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedInject;
 import uk.ac.cam.cares.jps.sensor.source.database.SensorLocalSource;
 import uk.ac.cam.cares.jps.sensor.source.handler.SensorHandlerManager;
-
-import java.util.HashMap;
-import java.util.Map;
-
 
 @HiltWorker
 public class BufferFlushWorker extends Worker {
 
     private final SensorHandlerManager sensorHandlerManager;
     private final SensorLocalSource sensorLocalSource;
+    private final String sessionId;
 
     private final Logger LOGGER = Logger.getLogger(BufferFlushWorker.class);
-    private final Map<String, JSONArray> memoryBuffer = new HashMap<>();
     private static final long THIRTY_DAYS_IN_MILLIS = 30L * 24 * 60 * 60 * 1000;
 
     @AssistedInject
@@ -35,39 +34,25 @@ public class BufferFlushWorker extends Worker {
         super(context, workerParams);
         this.sensorHandlerManager = sensorHandlerManager;
         this.sensorLocalSource = sensorLocalSource;
+        this.sessionId = workerParams.getInputData().getString("sessionId");
     }
 
     @NonNull
     @Override
     public Result doWork() {
         try {
-            Map<String, JSONArray> localData = sensorHandlerManager.collectSensorData();
-            for (Map.Entry<String, JSONArray> entry : localData.entrySet()) {
-                String sensorName = entry.getKey();
-                JSONArray newData = entry.getValue();
-
-                JSONArray bufferedData = memoryBuffer.computeIfAbsent(sensorName, k -> new JSONArray());
-
-                for (int i = 0; i < newData.length(); i++) {
-                    try {
-                        bufferedData.put(newData.get(i));
-                    } catch (Exception e) {
-                        LOGGER.error("Error adding data to buffer", e);
-                    }
-                }
+            if (!sensorLocalSource.isDatabaseInitialized() || sessionId == null || sessionId.isEmpty()) {
+                return Result.success();
             }
 
-            // Write buffered data to local storage
-            sensorLocalSource.writeToDatabase(memoryBuffer);
-            // Clear the buffer after flushing to local storage
-            memoryBuffer.clear();
+            Map<String, JSONArray> localData = sensorHandlerManager.collectSensorDataForSession(sessionId);
+            if (!localData.isEmpty()) {
+                sensorLocalSource.writeToDatabase(localData, sessionId);
+                LOGGER.info("Buffer flushed to local storage for session " + sessionId);
+            }
 
-            LOGGER.info("Buffer flushed to local storage.");
-
-            // Handle deleting old data
             long cutoffTime = System.currentTimeMillis() - THIRTY_DAYS_IN_MILLIS;
             sensorLocalSource.deleteHistoricalData(cutoffTime);
-
 
             return Result.success();
         } catch (Exception e) {
@@ -75,5 +60,4 @@ public class BufferFlushWorker extends Worker {
             return Result.retry();
         }
     }
-
 }

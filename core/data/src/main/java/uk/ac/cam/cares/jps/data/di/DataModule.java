@@ -27,7 +27,7 @@ import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
 import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
 import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
 
-import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;   
+import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
 
 
 /**
@@ -55,7 +55,7 @@ public class DataModule {
     @Provides
     @Singleton
     public AppPreferenceRepository provideAppPreferenceRepository(LoginRepository loginRepository,
-                                                                        @ApplicationContext Context context) {
+                                                                  @ApplicationContext Context context) {
         return new AppPreferenceRepository(loginRepository, context);
     }
 
@@ -69,8 +69,8 @@ public class DataModule {
     @Provides
     @Singleton
     public TripAgentRepository provideTripAgentRepository(TripAgentNetworkSource tripAgentNetworkSource,
-                                                            LoginRepository loginRepository,
-                                                            @ApplicationContext Context context) {
+                                                          LoginRepository loginRepository,
+                                                          @ApplicationContext Context context) {
         return new TripAgentRepository(tripAgentNetworkSource, loginRepository, context);
     }
 
@@ -79,20 +79,23 @@ public class DataModule {
     public ExposureCalculationAgentRepository provideExposureCalculationAgentRepository(
             ExposureCalculationAgentNetworkSource exposureCalculationAgentNetworkSource,
             AppPreferenceRepository appPreferenceRepository,
-            LoginRepository loginRepository) {
-        return new ExposureCalculationAgentRepository(exposureCalculationAgentNetworkSource, appPreferenceRepository, loginRepository);
+            LoginRepository loginRepository,
+            @ApplicationContext Context context) {
+        return new ExposureCalculationAgentRepository(
+                exposureCalculationAgentNetworkSource, appPreferenceRepository, loginRepository, context);
     }
 
     @Provides @Singleton
     public ExposureFeatureInfoRepository provideExposureFeatureInfoRepository(
-            ExposureFeatureInfoNetworkSource networkSource, LoginRepository loginRepository) {
-        return new ExposureFeatureInfoRepository(networkSource, loginRepository);
+            ExposureFeatureInfoNetworkSource networkSource, LoginRepository loginRepository,
+            @ApplicationContext Context context) {
+        return new ExposureFeatureInfoRepository(networkSource, loginRepository, context);
     }
 
     @Provides
     @Singleton
     public ExposureDatasetRepository provideExposureDatasetRepository(ExposureFeatureInfoNetworkSource networkSource,
-                                                                        LoginRepository loginRepository) {
+                                                                      LoginRepository loginRepository) {
         return new ExposureDatasetRepository(networkSource, loginRepository);
     }
 }

@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,7 +12,7 @@ import org.json.JSONObject;
  * Measures the acceleration force in m/s2 that is applied to a device on all three physical axes
  * (x, y, and z), including the force of gravity.
  */
-@Entity(tableName = "acceleration")
+@Entity(tableName = "acceleration", indices = {@Index("uploaded")})
 public class Acceleration extends BaseVector{
 
     /**

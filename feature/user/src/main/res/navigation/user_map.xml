@@ -76,9 +76,17 @@
         tools:layout="@layout/help_getting_started" />
 
     <fragment
+        android:id="@+id/help_exposure_fragment"
+        android:name="uk.ac.cam.cares.jps.user.help.HelpExposureFragment"
+        tools:layout="@layout/help_exposure" />
+
+    <fragment
         android:id="@+id/help_location_fragment"
         android:name="uk.ac.cam.cares.jps.user.help.HelpLocationFragment"
         tools:layout="@layout/help_location_history" />
+
+    <action android:id="@+id/action_helpPageFragment_to_helpExposureFragment"
+        app:destination="@id/help_exposure_fragment" />
 
     <action android:id="@+id/action_helpPageFragment_to_helpLocationFragment"
         app:destination="@id/help_location_fragment" />
@@ -134,7 +142,39 @@
         <deepLink app:uri="@string/display_options_link" />
     </fragment>
 
+    <fragment
+        android:id="@+id/exposure_overview"
+        android:name="uk.ac.cam.cares.jps.user.exposure.ExposureOverviewFragment"
+        tools:layout="@layout/fragment_exposure_overview">
+        <deepLink app:uri="@string/exposure_overview_link" />
+    </fragment>
+
     <action android:id="@+id/action_global_display_options"
         app:destination="@id/display_options" />
+
+    <action android:id="@+id/action_global_exposure_overview"
+        app:destination="@id/exposure_overview" />
+
+    <fragment
+        android:id="@+id/compare_trips"
+        android:name="uk.ac.cam.cares.jps.user.exposure.CompareTripsFragment"
+        tools:layout="@layout/fragment_compare_trips">
+        <deepLink app:uri="@string/compare_trips_link" />
+    </fragment>
+
+    <action 
+        android:id="@+id/action_global_compare_trips"
+        app:destination="@id/compare_trips" />
+
+    <fragment
+        android:id="@+id/weekly_trends"
+        android:name="uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsFragment"
+        tools:layout="@layout/fragment_weekly_trends">
+        <deepLink app:uri="@string/weekly_trends_link" />
+    </fragment>
+
+    <action
+        android:id="@+id/action_global_weekly_trends"
+        app:destination="@id/weekly_trends" />
 
 </navigation>

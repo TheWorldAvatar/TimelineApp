@@ -1,6 +1,5 @@
 package uk.ac.cam.cares.jps.timeline.viewmodel;
 
-
 import android.util.Log;
 
 import androidx.lifecycle.LiveData;
@@ -26,12 +25,8 @@ import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 import uk.ac.cam.cares.jps.data.TrajectoryRepository;
 
-/**
- *
- */
 @HiltViewModel
 public class TrajectoryViewModel extends ViewModel implements SegmentClickInterface {
-
     private final TrajectoryRepository trajectoryRepository;
     private final MutableLiveData<TrajectoryByDate> _trajectory = new MutableLiveData<>();
     private final MutableLiveData<Throwable> _trajectoryError = new MutableLiveData<>();
@@ -50,26 +45,55 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
 
     private static final Logger LOGGER = Logger.getLogger(String.valueOf(TrajectoryViewModel.class));
 
+    private LocalDate inFlightActivityDate;
+    private ActivityTrajectory cachedActivityTrajectory;
 
     @Inject
     public TrajectoryViewModel(TrajectoryRepository routeRepository) {
         this.trajectoryRepository = routeRepository;
     }
 
-    /** Loads the activity-split trajectory used to colour the map by activity. */
+    /** Loads the activity-split trajectory used for activity colouring and segment activity labels. */
     public void getActivityTrajectory(LocalDate date) {
+        if (date == null) return;
+        synchronized (this) {
+            if (cachedActivityTrajectory != null && date.equals(cachedActivityTrajectory.getDate())) {
+                _activityTrajectoryError.postValue(null);
+                _activityTrajectory.postValue(cachedActivityTrajectory);
+                enrichCurrentTrajectoryIfMatching(date, cachedActivityTrajectory.getGeojson());
+                return;
+            }
+            if (date.equals(inFlightActivityDate)) {
+                return;
+            }
+            inFlightActivityDate = date;
+        }
+
         long lowerbound = calculateLowerbound(date);
         long upperbound = calculateUpperbound(date);
 
         trajectoryRepository.getActivityTrajectory(lowerbound, upperbound, new RepositoryCallback<>() {
             @Override
             public void onSuccess(String result) {
+                ActivityTrajectory loaded = new ActivityTrajectory(date, result);
+                synchronized (TrajectoryViewModel.this) {
+                    if (date.equals(inFlightActivityDate)) {
+                        inFlightActivityDate = null;
+                    }
+                    cachedActivityTrajectory = loaded;
+                }
                 _activityTrajectoryError.postValue(null);
-                _activityTrajectory.postValue(new ActivityTrajectory(date, result));
+                _activityTrajectory.postValue(loaded);
+                enrichCurrentTrajectoryIfMatching(date, result);
             }
 
             @Override
             public void onFailure(Throwable error) {
+                synchronized (TrajectoryViewModel.this) {
+                    if (date.equals(inFlightActivityDate)) {
+                        inFlightActivityDate = null;
+                    }
+                }
                 LOGGER.error("Failed to get activity trajectory", error);
                 _activityTrajectoryError.postValue(error);
             }
@@ -86,9 +110,20 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
             @Override
             public void onSuccess(String result) {
                 TrajectoryByDate trajectoryByDate = new TrajectoryByDate(result, date);
+                ActivityTrajectory cached;
+                synchronized (TrajectoryViewModel.this) {
+                    cached = cachedActivityTrajectory;
+                }
+                if (cached != null && date.equals(cached.getDate())) {
+                    trajectoryByDate = trajectoryByDate.withEnrichedActivities(cached.getGeojson());
+                }
                 _trajectory.postValue(trajectoryByDate);
                 _isFetchingTrajectory.postValue(false);
                 _trajectoryError.postValue(null);
+
+                if (trajectoryByDate.hasUnknownActivity()) {
+                    getActivityTrajectory(date);
+                }
             }
 
             @Override
@@ -99,6 +134,28 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
         });
     }
 
+    private void enrichCurrentTrajectoryIfMatching(LocalDate date, String activityGeojson) {
+        TrajectoryByDate current = _trajectory.getValue();
+        if (current == null || !date.equals(current.getDate())) {
+            return;
+        }
+        TrajectoryByDate enriched = current.withEnrichedActivities(activityGeojson);
+        if (enriched == current) {
+            return;
+        }
+        _trajectory.postValue(enriched);
+
+        TrajectorySegment selected = _clickedSegment.getValue();
+        if (selected != null) {
+            for (TrajectorySegment seg : enriched.getTrajectorySegments()) {
+                if (seg.getId() == selected.getId() && seg.getSessionId().equals(selected.getSessionId())) {
+                    _clickedSegment.postValue(seg);
+                    break;
+                }
+            }
+        }
+    }
+
     @Override
     public void setClickedSegment(Integer segmentId, String sessionId) {
         if (segmentId == null || sessionId == null) {
@@ -106,14 +163,11 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
             Log.d("invalid click", "No point clicked or not on a segment.");
             return;
         }
-
         List<TrajectorySegment> trajectorySegments = Objects.requireNonNull(trajectory.getValue()).getTrajectorySegments();
-
         if (trajectorySegments.isEmpty()) {
             _clickedSegment.postValue(null);
             return;
         }
-
         for (TrajectorySegment segment : trajectorySegments) {
             if (segment.getId() == segmentId && segment.getSessionId().equals(sessionId)) {
                 _clickedSegment.postValue(segment);

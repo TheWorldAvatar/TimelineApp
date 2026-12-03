@@ -43,6 +43,10 @@ public class HelpFaqFragment extends Fragment {
         setupToggle(binding.faq6Title, binding.faq6Answer);
         setupToggle(binding.faq7Title, binding.faq7Answer);
         setupToggle(binding.faq8Title, binding.faq8Answer);
+        setupToggle(binding.faq9Title, binding.faq9Answer);
+        setupToggle(binding.faq10Title, binding.faq10Answer);
+        setupToggle(binding.faq11Title, binding.faq11Answer);
+        setupToggle(binding.faq12Title, binding.faq12Answer);
 
         return binding.getRoot();
     }

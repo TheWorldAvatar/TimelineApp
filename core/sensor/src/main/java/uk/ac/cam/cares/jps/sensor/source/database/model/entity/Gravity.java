@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -12,7 +13,7 @@ import org.json.JSONObject;
  * Measures the force of gravity in m/s2 that is applied to a device on all three physical axes
  * (x, y, z).
  */
-@Entity(tableName = "gravity")
+@Entity(tableName = "gravity", indices = {@Index("uploaded")})
 public class Gravity extends BaseVector{
 
     /**

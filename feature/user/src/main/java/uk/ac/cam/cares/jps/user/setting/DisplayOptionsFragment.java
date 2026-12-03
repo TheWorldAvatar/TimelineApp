@@ -1,6 +1,15 @@
 package uk.ac.cam.cares.jps.user.setting;
 
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PersistableBundle;
+import android.util.Base64;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,30 +20,35 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
+
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+
 import dagger.hilt.android.AndroidEntryPoint;
-import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 import uk.ac.cam.cares.jps.user.databinding.FragmentDisplayOptionsBinding;
+import uk.ac.cam.cares.jps.user.viewmodel.LoginViewModel;
+import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 /**
  * Advanced Options screen, reached from the profile dialog.
- * Lets the user configure trajectory colouring, toggle the exposure dataset layer, and trigger calculation.
+ * Lets the user configure trajectory colouring and trigger calculation. (Choosing which datasets are drawn on
+ * the map lives in Exposure Calculation Settings, see ExposureSettingFragment.)
  */
 @AndroidEntryPoint
 public class DisplayOptionsFragment extends Fragment {
 
     private FragmentDisplayOptionsBinding binding;
     private DisplayOptionsViewModel displayOptionsViewModel;
-    private AppPreferenceViewModel appPreferenceViewModel;
-    private boolean suppressDatasetSwitchEvent = false;
-    private String selectedDatasetTableName = "";
+    private LoginViewModel loginViewModel;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         binding = FragmentDisplayOptionsBinding.inflate(inflater, container, false);
         displayOptionsViewModel = new ViewModelProvider(requireActivity()).get(DisplayOptionsViewModel.class);
-        appPreferenceViewModel = new ViewModelProvider(requireActivity()).get(AppPreferenceViewModel.class);
+        loginViewModel = new ViewModelProvider(requireActivity()).get(LoginViewModel.class);
         return binding.getRoot();
     }
 
@@ -44,8 +58,6 @@ public class DisplayOptionsFragment extends Fragment {
 
         binding.displayTopAppbar.setNavigationOnClickListener(v ->
                 requireActivity().getOnBackPressedDispatcher().onBackPressed());
-
-        appPreferenceViewModel.loadExposureParams();
 
         // 1. Trajectory colour mode
         binding.displayOptionsToggle.check(
@@ -60,39 +72,7 @@ public class DisplayOptionsFragment extends Fragment {
                     : DisplayOptionsViewModel.TrajectoryView.TRIPS_AND_VISITS);
         });
 
-        // 2. Show Dataset switch
-        appPreferenceViewModel.getExposureDatasetTableName().observe(getViewLifecycleOwner(), tableName -> {
-            selectedDatasetTableName = tableName != null ? tableName : "";
-            updateDatasetSubtitle();
-        });
-
-        appPreferenceViewModel.getExposureDataset().observe(getViewLifecycleOwner(), datasetName ->
-                updateDatasetSubtitle());
-
-        displayOptionsViewModel.showDatasetLayer.observe(getViewLifecycleOwner(), show -> {
-            boolean checked = Boolean.TRUE.equals(show);
-            if (binding.showDatasetSwitch.isChecked() != checked) {
-                suppressDatasetSwitchEvent = true;
-                binding.showDatasetSwitch.setChecked(checked);
-                suppressDatasetSwitchEvent = false;
-            }
-        });
-
-        binding.showDatasetSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (suppressDatasetSwitchEvent) return;
-            if (isChecked && selectedDatasetTableName.isEmpty()) {
-                suppressDatasetSwitchEvent = true;
-                binding.showDatasetSwitch.setChecked(false);
-                suppressDatasetSwitchEvent = false;
-                Toast.makeText(requireContext(),
-                        "Pick a dataset in Exposure Calculation Settings first",
-                        Toast.LENGTH_SHORT).show();
-                return;
-            }
-            displayOptionsViewModel.setShowDatasetLayer(isChecked);
-        });
-
-        // 3. Run Calculation button
+        // 2. Run Calculation button
         displayOptionsViewModel.isCalculationRunning.observe(getViewLifecycleOwner(), isRunning -> {
             boolean running = Boolean.TRUE.equals(isRunning);
             binding.runCalculationButton.setEnabled(!running);
@@ -104,17 +84,76 @@ public class DisplayOptionsFragment extends Fragment {
             Toast.makeText(requireContext(), "Starting calculation…", Toast.LENGTH_SHORT).show();
             requireActivity().getOnBackPressedDispatcher().onBackPressed();
         });
+
+        // 3. Debug: copy the bearer token
+        setupCopyTokenButton();
     }
 
-    private void updateDatasetSubtitle() {
-        if (binding == null) return;
-        String datasetName = appPreferenceViewModel.getExposureDataset().getValue();
-        if (selectedDatasetTableName.isEmpty()) {
-            binding.showDatasetSubtitle.setText("No dataset selected in Exposure Calculation Settings");
-        } else if (datasetName != null && !datasetName.isEmpty()) {
-            binding.showDatasetSubtitle.setText("Overlay: " + datasetName);
-        } else {
-            binding.showDatasetSubtitle.setText("Overlay the selected exposure dataset on the map");
+    /**
+     * "Copy access token" button. Only shown in debug builds: the token is a live credential for the user's
+     * account, so a release build never offers a way to read it out of the app. To get it in a release build
+     * too, remove the debuggable check below (not recommended).
+     */
+    private void setupCopyTokenButton() {
+        boolean debuggable = (requireContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        binding.copyTokenSection.setVisibility(debuggable ? View.VISIBLE : View.GONE);
+        if (!debuggable) return;
+
+        binding.copyTokenButton.setOnClickListener(v -> {
+            binding.copyTokenButton.setEnabled(false);
+            // getAccessToken refreshes the token first if it has expired, so this is always a usable one
+            loginViewModel.getAccessToken(new RepositoryCallback<>() {
+                @Override
+                public void onSuccess(String token) {
+                    runOnUi(() -> {
+                        copyToClipboard(token);
+                        Toast.makeText(requireContext(), "Access token copied " + describeExpiry(token),
+                                Toast.LENGTH_LONG).show();
+                    });
+                }
+
+                @Override
+                public void onFailure(Throwable error) {
+                    runOnUi(() -> Toast.makeText(requireContext(),
+                            "Could not get token: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            });
+        });
+    }
+
+    /** The token callback may arrive off the main thread, and the screen may be gone by then. */
+    private void runOnUi(Runnable action) {
+        Activity activity = getActivity();
+        if (activity == null) return;
+        activity.runOnUiThread(() -> {
+            if (binding == null || !isAdded()) return;
+            binding.copyTokenButton.setEnabled(true);
+            action.run();
+        });
+    }
+
+    private void copyToClipboard(String token) {
+        ClipboardManager clipboard = (ClipboardManager) requireContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip = ClipData.newPlainText("access token", token);
+        if (Build.VERSION.SDK_INT >= 33) {
+            // marks the clip as sensitive so Android does not show its content in the clipboard preview
+            PersistableBundle extras = new PersistableBundle();
+            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+            clip.getDescription().setExtras(extras);
+        }
+        clipboard.setPrimaryClip(clip);
+    }
+
+    /** Reads the "exp" claim from the token (a JWT) so you can see how long it stays valid. "" if unreadable. */
+    private static String describeExpiry(String token) {
+        try {
+            String[] parts = token.split("\\.");
+            byte[] payload = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+            long exp = new JSONObject(new String(payload, StandardCharsets.UTF_8)).getLong("exp");
+            long secondsLeft = exp - System.currentTimeMillis() / 1000;
+            return secondsLeft > 0 ? "(expires in " + Math.max(1, secondsLeft / 60) + " min)" : "(already expired)";
+        } catch (Exception e) {
+            return "";
         }
     }
 

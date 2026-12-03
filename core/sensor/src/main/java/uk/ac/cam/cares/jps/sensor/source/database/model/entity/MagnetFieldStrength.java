@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -11,7 +12,7 @@ import org.json.JSONObject;
  * The data is stored in the "magnet" table in the database.
  * Measures the ambient geomagnetic field for all three physical axes (x, y, z) in μT
  */
-@Entity(tableName = "magnet")
+@Entity(tableName = "magnet", indices = {@Index("uploaded")})
 public class MagnetFieldStrength extends BaseVector {
     /**
      * Constructs a Magnet object from a JSON object.

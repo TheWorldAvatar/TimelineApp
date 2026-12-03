@@ -41,6 +41,14 @@ public class LoginViewModel extends ViewModel {
     }
 
     /**
+     * Fetches a valid access token (refreshing it first if it has expired). Used by the debug-only
+     * "Copy access token" button on the Developer Options screen.
+     */
+    public void getAccessToken(RepositoryCallback<String> callback) {
+        repository.getAccessToken(callback);
+    }
+
+    /**
      * Prepare for authentication
      */
     public void initAuth() {
