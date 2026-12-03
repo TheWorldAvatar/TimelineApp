@@ -48,28 +48,29 @@
     <string name="help_topic_sensor_documentation">Sensor Documentation</string>
     <string name="help_topic_helpful_features">Helpful Features</string>
     <string name="help_topic_location_history">Track Where You\'ve Been</string>
-    <string name="help_topic_recording">How to Start/Stop recording</string>
+    <string name="help_topic_recording">Start &amp; Stop Recording</string>
     <string name="help_topic_faq">FAQ</string>
     <string name="toggle_all">Toggle All</string>
     <string name="toggle_off">Toggle Off</string>
     <string name="help_quick_start_html">
-    &lt;b&gt;Via Quick Start&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;
-    1. Tap the green play button on the main screen.&lt;br/&gt;
-    2. Grant permission when prompted (only once).&lt;br/&gt;
-    3. The button turns red and a popup says "Recording Started".&lt;br/&gt;
-    4. Your journey is now being logged automatically.&lt;br/&gt;
-    5. To stop, tap the red button again. It will turn green.
+    &lt;b&gt;Via the Record button&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;
+    1. Tap the teal “Record” button just above the bottom sheet on the main screen.&lt;br/&gt;
+    2. Grant permission when prompted (the first time only).&lt;br/&gt;
+    3. The button turns red while recording is active.&lt;br/&gt;
+    4. Your journey is now logged automatically.&lt;br/&gt;
+    5. To stop, tap the red button again.
     </string>
 
     <string name="help_sensor_settings_html">
     &lt;b&gt;Via Sensor Settings&lt;/b&gt;&lt;br/&gt;&lt;br/&gt;
-    1. Tap the profile icon > Sensor Settings.&lt;br/&gt;
+    1. Tap the profile icon (top right) &gt; Sensor Settings.&lt;br/&gt;
     2. Toggle the sensors you want to use.&lt;br/&gt;
-    3. Check the descriptions under each sensor to understand what it tracks.&lt;br/&gt;
-    4. Tap "Start Recording" at the top.&lt;br/&gt;
-    5. Grant permissions only for selected sensors.&lt;br/&gt;
-    6. You may leave the page. It keeps recording.&lt;br/&gt;
-    7. To stop, return and tap "Stop Recording".
+    3. Read the description under each sensor to see what it tracks.&lt;br/&gt;
+    4. Tap “Start Recording” at the top.&lt;br/&gt;
+    5. Grant permissions only for the sensors you selected.&lt;br/&gt;
+    6. You can leave the page. Recording continues.&lt;br/&gt;
+    7. To stop, return and tap “Stop Recording”.&lt;br/&gt;&lt;br/&gt;
+    Sensors can’t be changed while recording is active.
     </string>
     <string name="map_icon_legend_title">What do the icons and colors mean?</string>
     <string name="map_starting_position_description">When the app starts, the map auto-focuses on your most current location. Tap the positioning button to recenter anytime.</string>
@@ -83,43 +84,55 @@
     <string name="map_icon">Map icon</string>
     <string name="map_title">Map</string>
     <string name="map_description">Learn how to explore and interact with your timeline map.</string>
-    <string name="map_tip">Tip: Sessions can also be accessed from the bottom timeline bar on the home screen.</string>
-    <string name="map_icon_legend_description">Colored paths: your recorded routes with different transport modes.\nTap it to view more info.</string>
+    <string name="map_tip">Tip: Sessions can also be opened from the bottom sheet on the home screen.</string>
+    <string name="map_icon_legend_description">Coloured paths show your recorded routes by type: Dwell, Trip, Vehicle, Bicycle or Lost signal. Open the legend card on the map to see each colour, and tap a path to see more.</string>
     <string name="map_quick_summary_title">Quick Summary</string>
     <string name="map_quick_summary_description">• Travel mode icons show how you moved (e.g., walking, bus).\n• Total time per transport is displayed beside its icon.\n• Timestamps and location names show the order and duration of stops.</string>
-    <string name="features_tips">Need more help? Tap the Help icon in the top-right menu to contact support or revisit tutorials.</string>
-    <string name="features_summary_description">We\'re working on a feature that gives you weekly insights and trends. Stay tuned via the Help or About page for updates.</string>
-    <string name="features_summary_title">Coming Soon: Smart Summaries</string>
-    <string name="features_tooltips_description"><![CDATA[New to Timeline? Don’t worry — tooltips will guide you through key features the first time you use the app. These popups explain buttons, panels, and map tools.\n\nYou can dismiss tips anytime, and even revisit them later through Help > About .]]></string>
+    <string name="features_tips">Need more help? Tap the profile icon in the top-right corner, then choose Help &amp; Guide.</string>
+    <string name="features_summary_description">See how your exposure changes week by week. Open the side menu, choose Weekly Exposure Trends, then pick a metric, a time range (1M, 6M or 1Y) and a chart style.</string>
+    <string name="features_summary_title">Weekly Exposure Trends</string>
+    <string name="features_tooltips_description"><![CDATA[New to Timeline? Short tooltips introduce the main buttons, panels and map tools the first time you use the app.
+
+You can dismiss them at any time, and replay them whenever you like from Help > Replay App Tour.]]></string>
     <string name="features_tooltips_title">Built-in Help Tooltips</string>
     <string name="features_auto_start_description"><![CDATA[When enabled, this feature automatically starts sensor recording the moment you open the app — no need to tap any buttons. \n\nYou can toggle this in Timeline Settings > Auto-Start Recording.\n\nThis is ideal if you want seamless, passive tracking without manual input.]]></string>
     <string name="features_auto_start_title">Auto-Start Recording</string>
-    <string name="features_data_privacy_description"><![CDATA[Your data stays on your device unless you choose to export it. You can delete sessions anytime under Timeline Settings > Location History.\n\n• Set auto-delete timeframes\n• Manually clear sessions by date\nYou\'re always in control.]]></string>
-    <string name="features_data_privacy_title">Data Privacy Controls</string>
-    <string name="features_sensor_preference_description">While the app works out of the box, you can fine-tune it to suit your needs. Go to Sensor Settings to:\n\n• Enable/disable specific sensors\n• Adjust sampling frequency\n• Reduce battery usage by disabling unused sensors\n\nThis ensures you\'re collecting only what matters to you.</string>
+    <string name="features_data_privacy_description"><![CDATA[Your recorded trajectory is uploaded to the Timeline server so that trips and exposures can be calculated.
+
+• Upload Frequency: choose how often data is sent (Timeline Settings)
+• Sensors: only the sensors you enable are recorded (Sensor Settings)
+
+Deleting history from within the app (Auto-delete and Delete All History Data) is coming soon.]]></string>
+    <string name="features_data_privacy_title">Your Data</string>
+    <string name="features_sensor_preference_description">While the app works out of the box, you can fine-tune it. Go to Sensor Settings to:
+
+• Enable or disable specific sensors
+• Reduce battery use by switching off sensors you don’t need
+
+To control how often data is sent to the server, use Timeline Settings > Upload Frequency.</string>
     <string name="features_sensor_preference_title">Customize Sensor Preferences</string>
     <string name="features_session_history_description">Your movement history is grouped by date and session in the bottom drawer of the main screen. Each session shows:\n\n• Where and when you moved\n• How long you stayed in one place\n• A visual trajectory line connecting your points\n\nThis helps you recall where you\'ve been.</string>
     <string name="features_senssion_history_title">View Past Sessions at a Glance</string>
-    <string name="features_overview_description">Timeline offers more than just basic tracking. It’s designed to help you make sense of your movements, reflect on your journeys, and manage your data easily.</string>
+    <string name="features_overview_description">Timeline does more than basic tracking. It helps you make sense of your movements, see what you were exposed to along the way, and manage your data easily.</string>
     <string name="features_overview_title">Discover helpful features</string>
     <string name="faq_title">FAQ</string>
     <string name="faq_description">Have questions? Here are some helpful answers.</string>
     <string name="faw_no_permission_grant_title">What happens if I don’t grant permission for some sensors?</string>
     <string name="faw_no_permission_grant_description">If you deny permission for a sensor, that sensor will be disabled during recording. Other enabled sensors will continue functioning. You can always enable them later in Sensor Settings.</string>
-    <string name="faq_auto_delete_data_title">Will my data be automatically deleted?</string>
-    <string name="faq_auto_delete_data_description">No. All session data stays on your device and the cloud until you manually delete it via the Timeline Settings page.</string>
+    <string name="faq_auto_delete_data_title">Will my data be deleted automatically?</string>
+    <string name="faq_auto_delete_data_description">No. Nothing is deleted automatically at the moment. Auto-delete options are coming soon.</string>
     <string name="faq_data_storage_title">How is my recording data stored?</string>
-    <string name="faq_data_storage_description">Your data is stored locally and in the cloud, session by session. It includes movement data, time intervals, and optional sensor input.</string>
+    <string name="faq_data_storage_description">Your data is stored on your device and uploaded to the Timeline server, session by session. It includes movement data, time intervals and any optional sensor input you enabled.</string>
     <string name="faq_insights_title">What insights can I gain from using this app?</string>
     <string name="faw_insights_description">You’ll see where you’ve been, how you traveled, how long you stayed, and how often you return to places. It’s a helpful way to reflect on routines, mobility, and travel time.</string>
-    <string name="faq_data_deletion_title">How do I delete my data manually?</string>
-    <string name="faq_data_deletion_description"><![CDATA[Navigate to the User Menu > Timeline Settings. There, you’ll find options to delete specific sessions or clear all history.]]></string>
+    <string name="faq_data_deletion_title">How do I delete my data?</string>
+    <string name="faq_data_deletion_description">Deleting data from within the app isn’t available yet. The Auto-delete and Delete All History Data options in Timeline Settings are coming soon.</string>
     <string name="faq_force_stop_app_title">What happens if I force stop the app while recording?</string>
-    <string name="faq_force_stop_description">If the app is force stopped, recording will still running in background until you stop it manually.</string>
+    <string name="faq_force_stop_description">If the app is force stopped, recording may keep running in the background until you stop it manually. Open the app and tap the red button to stop.</string>
     <string name="faq_missing_route_title">Why is the map not showing my full route?</string>
     <string name="faq_missing_route_description">This may be due to GPS signal issues, battery optimization settings, or missing permissions. Make sure the app has location access and is not being restricted in the background.</string>
     <string name="faq_location_tracking_working_principle_title">How does location tracking work?</string>
-    <string name="faq_location_tracking_working_principle_description">Timeline collects your GPS location periodically and logs time spent at places.</string>
+    <string name="faq_location_tracking_working_principle_description">Timeline collects your GPS location periodically and groups it into dwells (time spent at a place) and trips (movement between places). It also estimates the mode of travel, such as walking, vehicle or bicycle.</string>
     <string name="twa_icon">Timeline icon</string>
     <string name="about_title">About Timeline</string>
     <string name="about_description">Understand what Timeline does and how it helps you track movement.</string>
@@ -127,20 +140,20 @@
     <string name="about_builtin_help_description">New? Learn how timeline works.</string>
     <string name="about_builtin_help_button">Show me how this works</string>
     <string name="about_what_is_timeline_title">What is Timeline?</string>
-    <string name="about_what_is_timeline_title_description">Timeline is a smart location tracker that automatically logs where you’ve been, when, and for how long.</string>
+    <string name="about_what_is_timeline_title_description">Timeline is a location tracker that automatically logs where you’ve been, when, and for how long, then calculates how your routes relate to nearby environmental features.</string>
     <string name="about_timeline_usage_title">What is it used for?</string>
-    <string name="about_usage_description">Great for fieldwork, travel logs, or daily tracking. Your data stays on your device unless you choose to share it.</string>
+    <string name="about_usage_description">Great for fieldwork, travel logs and daily tracking, and for understanding the exposure along your routes. Your data is uploaded to the server for processing.</string>
     <string name="about_timeline_title">Where can I see my timeline?</string>
     <string name="about_timeline_description">The timeline history can be viewed from the map on the main page. More details for individual trip can be found from the bottom sheet or by clicking the trajectory on map.</string>
     <string name="timeline_title">Track Where You’ve Been</string>
     <string name="timeline_description">Timeline helps you reflect on your movement patterns by storing daily history with detailed trajectories.</string>
     <string name="timeline_datepicker_title">Browse by Day</string>
-    <string name="timeline_datepicker_description">Swipe left or right on the horizontal date bar above the map to select a different day. Each date loads its own set of tracked data.</string>
+    <string name="timeline_datepicker_description">Use the horizontal date bar above the map to select a different day. Each date loads its own tracked data.</string>
     <string name="timeline_trajectory_title">See Your Trajectory</string>
     <string name="timeline_trajectory_description">Your movements are displayed as a line connecting GPS points on the map. You can zoom in or tap on parts of the path for more context.</string>
     <string name="timeline_session_summary_title">Open the Summary View</string>
     <string name="timeline_session_summary_description">Swipe up the bottom sheet to view summaries of recorded sessions, start and end times, and distances travelled.</string>
-    <string name="timeline_tips">Need more help? Tap the Help icon in the top-right menu to revisit guides or contact support.</string>
+    <string name="timeline_tips">Need more help? Tap the profile icon in the top-right corner, then choose Help &amp; Guide.</string>
     <string name="timeline_datepicker_image">[Datepicker image]</string>
     <string name="timeline_session_summary_image">[Session summary image]</string>
     <string name="timeline_trajectory_image">[Trajectory image]]</string>
@@ -204,7 +217,7 @@
     <string name="pressure">Pressure</string>
     <string name="pressure_description">Measures atmospheric pressure—commonly used to estimate altitude, detect weather changes, or enhance location precision.</string>
     <string name="pressure_description2">Data: Pressure (hectopascals, hPa)</string>
-    <string name="sensor_tips">All data is stored locally unless you choose to share it. You can review or disable any sensor in Settings.</string>
+    <string name="sensor_tips">Only the sensors you enable are recorded. You can review or switch off any sensor in Sensor Settings.</string>
     <string name="onboarding_main_text">Welcome to Timeline</string>
     <string name="onboarding_subtext">Every walk, train ride, and detour saved automatically, just for you!</string>
     <string name="onboarding2_main_text">Your Move, Your Story</string>
@@ -218,12 +231,12 @@
     <string name="allow_location_access">Allow Location Access</string>
     <string name="allow_location_access_description">Timeline uses your device\'s GPS and motion sensors. Grant location permission when prompted to ensure accurate tracking.</string>
     <string name="choose_what_to_track">Choose What to Track</string>
-    <string name="choose_what_to_track_description">Go to Sensor Settings to enable sensors like location, movement, or battery. Toggle only what’s useful to you.</string>
+    <string name="choose_what_to_track_description">Open Sensor Settings to enable sensors such as location, movement or sound. Toggle only what’s useful to you.</string>
     <string name="get_start_start_recording">Start Recording</string>
-    <string name="get_start_start_recording_description">Tap the floating “Start Recording” button on the main screen or from the Timeline Settings page to begin logging your movements.</string>
+    <string name="get_start_start_recording_description">Tap the teal “Record” button on the main screen, or use “Start Recording” in Sensor Settings, to begin logging your movements.</string>
     <string name="view_your_history">View Your History</string>
-    <string name="view_your_history_description">Swipe up the bottom sheet on the map to see daily summaries. Tap a date to explore detailed movement sessions..</string>
-    <string name="get_start_tips">Need more help? Tap the Help icon in the top-right menu to contact support or revisit tutorials.</string>
+    <string name="view_your_history_description">Swipe up the bottom sheet on the map to see daily summaries. Use the date bar to switch days, then tap a trip or a path to see its details.</string>
+    <string name="get_start_tips">Need more help? Tap the profile icon in the top-right corner, then choose Help &amp; Guide.</string>
     <string name="upload_frequency">Upload Frequency</string>
     <string name="upload_frequency_description">Control how frequent you would like the app to upload data to cloud</string>
     <string name="recording_note">Note: Sensors cannot be toggled while recording is active.</string>
@@ -237,4 +250,66 @@
     <string name="awaiting_approval_message">The account you signed in with has not been approved to use this app. You can sign in with a different account, or contact the app administrator to get this one approved.</string>
     <string name="awaiting_approval_retry">Sign in with another account</string>
 
+    <string name="help_page_title">Help</string>
+    <string name="help_hub_title">How can we help?</string>
+    <string name="help_hub_subtitle">Guides, tips and answers for using Timeline.</string>
+    <string name="help_hero_title">New to Timeline?</string>
+    <string name="help_hero_subtitle">Follow the step-by-step guide to get set up in a few minutes.</string>
+    <string name="help_section_basics">Learn the basics</string>
+    <string name="help_section_exposure">Exposure &amp; your data</string>
+    <string name="help_section_reference">Reference &amp; support</string>
+    <string name="help_topic_exposure">Exposure &amp; Insights</string>
+    <string name="help_topic_tour">Replay App Tour</string>
+    <string name="help_sub_about">What Timeline is and what it’s for</string>
+    <string name="help_sub_map">Navigate the map, paths and legend</string>
+    <string name="help_sub_recording">Begin and end a recording</string>
+    <string name="help_sub_exposure">Calculate, compare and track exposures</string>
+    <string name="help_sub_features">Auto-start, privacy controls and more</string>
+    <string name="help_sub_location_history">Browse past days and trips</string>
+    <string name="help_sub_sensor">What each sensor measures and needs</string>
+    <string name="help_sub_faq">Answers to common questions</string>
+    <string name="help_sub_tour">Show the on-screen tips again</string>
+    <string name="help_tour_toast">Tooltips will show on the main screen.</string>
+    <string name="help_more_title">Still need help?</string>
+    <string name="help_more_description">If something isn’t working or your account isn’t approved, contact the Timeline app administrator.</string>
+    <string name="exp_title">Exposure &amp; Insights</string>
+    <string name="exp_description">See how the places on your routes relate to environmental and health datasets.</string>
+    <string name="exp_what_title">What is an exposure?</string>
+    <string name="exp_what_body">After you record a day, Timeline compares your path with datasets and measures what lies close to it.</string>
+    <string name="exp_what_b1">• Buffer distance: how close counts as “near” your path. Hawker Centre, Sports Facility and Dengue Clusters use 400 m; NDVI (greenery) uses 100 m.</string>
+    <string name="exp_what_b2">• Dataset: the layer being measured, for example Hawker Centre, Sports Facility, Dengue Clusters or NDVI.</string>
+    <string name="exp_choose_title">Choose what to calculate</string>
+    <string name="exp_choose_body">Tap the profile icon > Exposure Calculation Settings, tick the calculations you want and tap Save.</string>
+    <string name="exp_choose_b1">• Select at least one calculation before saving.</string>
+    <string name="exp_choose_b2">• If you arrive from a day in Calculated Exposures, the button reads “Save &amp; Calculate” and starts that day right away.</string>
+    <string name="exp_map_title">Show datasets on the map</string>
+    <string name="exp_map_body">On the same settings screen, tick up to 3 datasets to draw on the map. Each one gets its own colour and changes apply immediately.</string>
+    <string name="exp_overview_title">Calculated Exposures</string>
+    <string name="exp_overview_body">Open the side menu, from the map screen or any other screen listed in it, and choose Calculated Exposures to see which days have results.</string>
+    <string name="exp_overview_b1">• Use the arrows to change month and the All / Calculated / Missing tabs to filter days.</string>
+    <string name="exp_overview_b2">• Tap a Missing day to calculate it. A day with no recorded path has nothing to calculate.</string>
+    <string name="exp_compare_title">Compare Trips</string>
+    <string name="exp_compare_body">Open the side menu and choose Compare Trips to see days side by side.</string>
+    <string name="exp_compare_b1">• Select 2 to 4 dates, from any month. Date A is the baseline the others are compared with.</string>
+    <string name="exp_compare_b2">• Pick a dataset and buffer distance, or scroll to the matrix to see every calculated value together.</string>
+    <string name="exp_trends_title">Weekly Exposure Trends</string>
+    <string name="exp_trends_body">Open the side menu and choose Weekly Exposure Trends to see how an exposure changes over time.</string>
+    <string name="exp_trends_b1">• Tap Change to choose the metric and buffer distance.</string>
+    <string name="exp_trends_b2">• Switch the range (1M, 6M, 1Y), the summary (Mean, Sum, Min, Max) and the chart style (Line or Bar).</string>
+    <string name="exp_trends_b3">• Scroll to Daily Breakdown for the individual days behind the chart.</string>
+    <string name="exp_tips">Tip: Results only appear for days with a recorded path, and a calculation can take a moment to finish.</string>
+    <string name="map_colour_title">Change how paths are coloured</string>
+    <string name="map_colour_description">Open the profile icon > Developer Options and choose “Colour trajectories by”: Trips &amp; visits or Activity.</string>
+    <string name="map_layers_title">Show exposure datasets</string>
+    <string name="map_layers_description">Choose up to 3 datasets in Exposure Calculation Settings to draw them on the map, each in its own colour.</string>
+    <string name="calculate_exposures">Calculate Your Exposures</string>
+    <string name="calculate_exposures_description">Open the profile icon &gt; Exposure Calculation Settings, tick what to calculate, then browse the results from the side menu under Calculated Exposures.</string>
+    <string name="faq_missing_exposure_title">Why is a day marked “Missing” in Calculated Exposures?</string>
+    <string name="faq_missing_exposure_description">No exposure results exist for that day yet. Tap the day and choose “Save &amp; Calculate”. If you recorded nothing that day, there is nothing to calculate.</string>
+    <string name="faq_buffer_title">What is a buffer distance?</string>
+    <string name="faq_buffer_description">It is the radius around your path that counts as “near”. For example, a 400 m buffer counts features within 400 m of where you travelled.</string>
+    <string name="faq_approval_title">Why does it say my account isn’t approved?</string>
+    <string name="faq_approval_description">The account you signed in with hasn’t been approved to use the app yet. Sign in with a different account, or contact the app administrator.</string>
+    <string name="faq_tour_title">How do I see the app tour again?</string>
+    <string name="faq_tour_description">Open Help and tap Replay App Tour. The tooltips will show again on the main screen.</string>
 </resources>

@@ -74,6 +74,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
     public enum TimeWindow {
         ONE_MONTH(1, "1M"),
+        THREE_MONTHS(3, "3M"),
         SIX_MONTHS(6, "6M"),
         ONE_YEAR(12, "1Y");
 

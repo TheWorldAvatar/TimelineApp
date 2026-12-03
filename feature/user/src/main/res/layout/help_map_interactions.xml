@@ -255,6 +255,28 @@
             </LinearLayout>
 
 
+            <LinearLayout style="@style/HelpCardStyle">
+
+                <TextView
+                    style="@style/HelpCardTitle"
+                    android:text="@string/map_colour_title" />
+
+                <TextView
+                    style="@style/HelpCardSubtitle"
+                    android:text="@string/map_colour_description" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/HelpCardStyle">
+
+                <TextView
+                    style="@style/HelpCardTitle"
+                    android:text="@string/map_layers_title" />
+
+                <TextView
+                    style="@style/HelpCardSubtitle"
+                    android:text="@string/map_layers_description" />
+            </LinearLayout>
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

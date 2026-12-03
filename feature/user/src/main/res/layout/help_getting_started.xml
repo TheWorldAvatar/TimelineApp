@@ -141,6 +141,21 @@
                     android:text="@string/view_your_history_description" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/step6_card"
+                style="@style/HelpCardStyle">
+
+                <TextView
+                    android:id="@+id/step6_title"
+                    style="@style/HelpCardTitle"
+                    android:text="@string/calculate_exposures" />
+
+                <TextView
+                    android:id="@+id/step6_subtitle"
+                    style="@style/HelpCardSubtitle"
+                    android:text="@string/calculate_exposures_description" />
+            </LinearLayout>
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

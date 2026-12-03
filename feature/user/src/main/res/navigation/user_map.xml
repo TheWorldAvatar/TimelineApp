@@ -76,9 +76,17 @@
         tools:layout="@layout/help_getting_started" />
 
     <fragment
+        android:id="@+id/help_exposure_fragment"
+        android:name="uk.ac.cam.cares.jps.user.help.HelpExposureFragment"
+        tools:layout="@layout/help_exposure" />
+
+    <fragment
         android:id="@+id/help_location_fragment"
         android:name="uk.ac.cam.cares.jps.user.help.HelpLocationFragment"
         tools:layout="@layout/help_location_history" />
+
+    <action android:id="@+id/action_helpPageFragment_to_helpExposureFragment"
+        app:destination="@id/help_exposure_fragment" />
 
     <action android:id="@+id/action_helpPageFragment_to_helpLocationFragment"
         app:destination="@id/help_location_fragment" />

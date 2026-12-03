@@ -92,7 +92,8 @@ public class WeeklyTrendsFragment extends Fragment {
 
         binding.windowToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
-            if (checkedId == R.id.btn_window_6m) viewModel.setTimeWindow(TimeWindow.SIX_MONTHS);
+            if (checkedId == R.id.btn_window_3m) viewModel.setTimeWindow(TimeWindow.THREE_MONTHS);
+            else if (checkedId == R.id.btn_window_6m) viewModel.setTimeWindow(TimeWindow.SIX_MONTHS);
             else if (checkedId == R.id.btn_window_1y) viewModel.setTimeWindow(TimeWindow.ONE_YEAR);
             else viewModel.setTimeWindow(TimeWindow.ONE_MONTH);
         });
