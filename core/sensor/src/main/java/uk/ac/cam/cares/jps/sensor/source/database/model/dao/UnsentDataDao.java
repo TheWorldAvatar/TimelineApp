@@ -7,8 +7,6 @@ import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 
-import org.json.JSONArray;
-
 import java.util.List;
 
 import uk.ac.cam.cares.jps.sensor.source.database.model.entity.UnsentData;

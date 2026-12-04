@@ -3,9 +3,7 @@ package uk.ac.cam.cares.jps.sensor.source.database.model.dao;
 import androidx.room.Dao;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
-import androidx.room.Query;
 
-import uk.ac.cam.cares.jps.sensor.source.database.model.entity.LocationData;
 import uk.ac.cam.cares.jps.sensor.source.database.model.entity.SensorData;
 
 /**

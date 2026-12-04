@@ -2,11 +2,7 @@ package uk.ac.cam.cares.jps.model;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * Which datasets are drawn on the map, and in which colour.

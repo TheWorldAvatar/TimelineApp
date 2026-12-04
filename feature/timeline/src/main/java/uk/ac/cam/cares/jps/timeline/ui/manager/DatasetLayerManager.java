@@ -39,8 +39,8 @@ import java.util.Set;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.model.ExposureDataset;
 import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
-import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.timeline.viewmodel.DatasetLayerViewModel;
+import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 

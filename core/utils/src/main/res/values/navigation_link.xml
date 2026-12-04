@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="onboarding_fragment_link">android-app://uk.ac.cam.cares.jps.app/onboarding</string>
-    <string name="user_fragment_link">android-app://uk.ac.cam.cares.jps.app/user_page</string>
     <string name="timeline_fragment_link">android-app://uk.ac.cam.cares.jps.app/timeline</string>
     <string name="sensor_fragment_link">android-app://uk.ac.cam.cares.jps.app/sensor</string>
     <string name="help_fragment_link">android-app://uk.ac.cam.cares.jps.app/help</string>
@@ -12,6 +11,5 @@
     <string name="exposure_overview_link">android-app://uk.ac.cam.cares.jps.app/exposure-overview</string>
     <string name="compare_trips_link">android-app://uk.ac.cam.cares.jps.app/compare-trips</string>
     <string name="weekly_trends_link">android-app://uk.ac.cam.cares.jps.app/weekly-trends</string>
-    <string name="mode_breakdown_link">android-app://uk.ac.cam.cares.jps.app/mode-breakdown</string>
 
 </resources>

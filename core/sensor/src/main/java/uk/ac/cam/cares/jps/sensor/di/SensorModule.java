@@ -12,15 +12,15 @@ import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
 import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.sensor.source.handler.SensorHandlerManager;
-import uk.ac.cam.cares.jps.sensor.source.network.NetworkChangeReceiver;
-import uk.ac.cam.cares.jps.sensor.source.state.SensorCollectionStateManager;
 import uk.ac.cam.cares.jps.sensor.data.SensorCollectionStateManagerRepository;
-import uk.ac.cam.cares.jps.sensor.source.network.SensorNetworkSource;
 import uk.ac.cam.cares.jps.sensor.data.SensorRepository;
-import uk.ac.cam.cares.jps.sensor.source.network.UserPhoneNetworkSource;
 import uk.ac.cam.cares.jps.sensor.data.UserPhoneRepository;
 import uk.ac.cam.cares.jps.sensor.source.database.SensorLocalSource;
+import uk.ac.cam.cares.jps.sensor.source.handler.SensorHandlerManager;
+import uk.ac.cam.cares.jps.sensor.source.network.NetworkChangeReceiver;
+import uk.ac.cam.cares.jps.sensor.source.network.SensorNetworkSource;
+import uk.ac.cam.cares.jps.sensor.source.network.UserPhoneNetworkSource;
+import uk.ac.cam.cares.jps.sensor.source.state.SensorCollectionStateManager;
 import uk.ac.cam.cares.jps.sensor.ui.RecordingState;
 
 /**

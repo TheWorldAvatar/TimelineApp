@@ -118,9 +118,6 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
         if (destId == uk.ac.cam.cares.jps.user.R.id.compare_trips) {
             return uk.ac.cam.cares.jps.timelinemap.R.id.nav_compare_trips;
         }
-        if (destId == uk.ac.cam.cares.jps.user.R.id.mode_breakdown) {
-            return uk.ac.cam.cares.jps.timelinemap.R.id.nav_mode_breakdown;
-        }
         return 0;
     }
 
@@ -151,11 +148,7 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
         } else if (menuItemId == uk.ac.cam.cares.jps.timelinemap.R.id.nav_compare_trips) {
             targetDestId = uk.ac.cam.cares.jps.user.R.id.compare_trips;
             deepLinkRes = uk.ac.cam.cares.jps.utils.R.string.compare_trips_link;
-        } else if (menuItemId == uk.ac.cam.cares.jps.timelinemap.R.id.nav_mode_breakdown) {
-            targetDestId = uk.ac.cam.cares.jps.user.R.id.mode_breakdown;
-            deepLinkRes = uk.ac.cam.cares.jps.utils.R.string.mode_breakdown_link;
         }
-
         if (targetDestId != 0) {
             if (currentId != targetDestId) {
                 navigateByDeepLink(deepLinkRes, true);

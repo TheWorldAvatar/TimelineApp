@@ -177,14 +177,4 @@
         android:id="@+id/action_global_weekly_trends"
         app:destination="@id/weekly_trends" />
 
-    <fragment
-        android:id="@+id/mode_breakdown"
-        android:name="uk.ac.cam.cares.jps.user.exposure.ExposureByModeFragment"
-        tools:layout="@layout/fragment_exposure_by_mode">
-        <deepLink app:uri="@string/mode_breakdown_link" />
-    </fragment>
-    <action
-        android:id="@+id/action_global_mode_breakdown"
-        app:destination="@id/mode_breakdown" />
-
 </navigation>

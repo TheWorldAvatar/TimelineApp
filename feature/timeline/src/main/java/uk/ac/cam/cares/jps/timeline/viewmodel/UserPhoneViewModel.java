@@ -11,8 +11,8 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 import uk.ac.cam.cares.jps.sensor.data.UserPhoneRepository;
+import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 /**
  * ViewModel manages the user to phone registration

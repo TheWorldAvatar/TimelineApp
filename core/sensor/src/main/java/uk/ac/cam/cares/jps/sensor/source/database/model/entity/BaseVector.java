@@ -1,10 +1,10 @@
 package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 
 import androidx.room.Ignore;
-import androidx.room.PrimaryKey;
 
 import org.json.JSONException;
 import org.json.JSONObject;
+
 /**
  * A base class representing vector sensor data with x, y, and z components.
  * This class is extended by specific sensor data entities like {@link Acceleration}.

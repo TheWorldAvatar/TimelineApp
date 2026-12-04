@@ -10,24 +10,20 @@ import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
 import uk.ac.cam.cares.jps.data.AppPreferenceRepository;
-import uk.ac.cam.cares.jps.data.DatesWithTrajectoryRepository;
-import uk.ac.cam.cares.jps.data.TrajectoryRepository;
-import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
-import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
 import uk.ac.cam.cares.jps.data.DatasetLayerRepository;
-import uk.ac.cam.cares.jps.network.DatasetLayerNetworkSource;
-
-import uk.ac.cam.cares.jps.data.TripAgentRepository;
-import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
-
+import uk.ac.cam.cares.jps.data.DatesWithTrajectoryRepository;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
-import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
-
-import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
-import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
-
 import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
+import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
+import uk.ac.cam.cares.jps.data.TrajectoryRepository;
+import uk.ac.cam.cares.jps.data.TripAgentRepository;
+import uk.ac.cam.cares.jps.login.LoginRepository;
+import uk.ac.cam.cares.jps.network.DatasetLayerNetworkSource;
+import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
+import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
+import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
+import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
+import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
 
 
 /**

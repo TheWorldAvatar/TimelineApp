@@ -1,7 +1,7 @@
 package uk.ac.cam.cares.jps.user.help;
 
-import android.content.SharedPreferences;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;

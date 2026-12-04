@@ -4,22 +4,22 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
-import javax.inject.Inject;
-
-import dagger.hilt.android.lifecycle.HiltViewModel;
-import uk.ac.cam.cares.jps.data.AppPreferenceRepository;
-import uk.ac.cam.cares.jps.utils.RepositoryCallback;
+import org.apache.log4j.LogManager;
+import org.apache.log4j.Logger;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+
+import javax.inject.Inject;
+
+import dagger.hilt.android.lifecycle.HiltViewModel;
+import uk.ac.cam.cares.jps.data.AppPreferenceRepository;
 import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
-import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
 import uk.ac.cam.cares.jps.model.ExposureDataset;
-
-import org.apache.log4j.LogManager;
-import org.apache.log4j.Logger;
+import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
+import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 @HiltViewModel
 public class AppPreferenceViewModel extends ViewModel {

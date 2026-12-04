@@ -7,20 +7,19 @@ import com.android.volley.toolbox.Volley;
 
 import javax.inject.Singleton;
 
-import okhttp3.HttpUrl;
-import uk.ac.cam.cares.jps.utils.OkHttpStack;
 import dagger.Module;
 import dagger.Provides;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
-import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
+import okhttp3.HttpUrl;
 import uk.ac.cam.cares.jps.network.DatasetLayerNetworkSource;
-import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
-import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
-
+import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
+import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
+import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
+import uk.ac.cam.cares.jps.utils.OkHttpStack;
 
 @Module
 @InstallIn(SingletonComponent.class)

@@ -2,23 +2,21 @@ package uk.ac.cam.cares.jps.timeline;
 
 import android.app.Application;
 
+import androidx.annotation.NonNull;
+import androidx.hilt.work.HiltWorkerFactory;
+import androidx.work.Configuration;
+
 import org.apache.log4j.BasicConfigurator;
 import org.apache.log4j.FileAppender;
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.apache.log4j.PatternLayout;
-import org.apache.log4j.PropertyConfigurator;
 
-import androidx.annotation.NonNull;
-import androidx.work.Configuration;
+import java.io.IOException;
 
 import javax.inject.Inject;
 
 import dagger.hilt.android.HiltAndroidApp;
-import androidx.hilt.work.HiltWorkerFactory;
-
-import java.io.File;
-import java.io.IOException;
 
 @HiltAndroidApp
 public class TimelineApplication extends Application implements Configuration.Provider {
