@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.user.exposure;
 
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -64,6 +65,7 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         final int initTop = root.getPaddingTop();
         final int initRight = root.getPaddingRight();
         final int initBottom = root.getPaddingBottom();
+
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -81,6 +83,7 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 ((AppDrawerHost) getActivity()).openNavigationDrawer();
             }
         });
+
         binding.exposureOverviewToolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == R.id.action_refresh_exposures) {
                 viewModel.refreshCurrentMonth();
@@ -88,6 +91,8 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             }
             return false;
         });
+
+        styleFilterTray();
 
         adapter = new ExposureDayAdapter(this);
         binding.rvExposureDays.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -142,8 +147,21 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             adapter.submitList(days);
             boolean empty = (days == null || days.isEmpty())
                     && !Boolean.TRUE.equals(viewModel.isLoading.getValue());
-            binding.tvEmptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
-            binding.tvEmptyState.setText("No trajectory days match this filter for this month.");
+            binding.emptyStateContainer.setVisibility(empty ? View.VISIBLE : View.GONE);
+            binding.rvExposureDays.setVisibility(empty ? View.GONE : View.VISIBLE);
+            if (empty) {
+                ExposureOverviewViewModel.Filter activeFilter = viewModel.filter.getValue();
+                if (activeFilter == ExposureOverviewViewModel.Filter.MISSING) {
+                    binding.tvEmptyState.setText("All recorded days are calculated");
+                    binding.tvEmptyStateSub.setText("Every trajectory day in this month already has exposure results.");
+                } else if (activeFilter == ExposureOverviewViewModel.Filter.CALCULATED) {
+                    binding.tvEmptyState.setText("No calculated days yet");
+                    binding.tvEmptyStateSub.setText("Switch to Missing or All to run exposure calculations for recorded days.");
+                } else {
+                    binding.tvEmptyState.setText("No trajectory days recorded");
+                    binding.tvEmptyStateSub.setText("Record a trip or switch to another month above.");
+                }
+            }
         });
 
         viewModel.error.observe(getViewLifecycleOwner(), err -> {
@@ -155,19 +173,32 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
         viewModel.loadMonthIfNeeded();
     }
 
+    private void styleFilterTray() {
+        float dp = getResources().getDisplayMetrics().density;
+        int surfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        GradientDrawable trayBg = new GradientDrawable();
+        trayBg.setCornerRadius(16f * dp);
+        trayBg.setColor(surfaceVariant);
+        binding.cardFilterGroup.setBackground(trayBg);
+    }
+
     private void updateFilterSelection(@Nullable ExposureOverviewViewModel.Filter active) {
         if (binding == null) return;
         ExposureOverviewViewModel.Filter selected =
                 active != null ? active : ExposureOverviewViewModel.Filter.ALL;
-
         int selectedBg = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorSecondaryContainer, 0xFFCDE8E1);
+                binding.getRoot(), com.google.android.material.R.attr.colorSurface, Color.WHITE);
+        int selectedStroke = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
         int selectedFg = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSecondaryContainer, 0xFF00201C);
+                binding.getRoot(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
         int unselectedCountColor = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
         int unselectedLabelColor = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF3F484A);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+
+        float dp = getResources().getDisplayMetrics().density;
 
         applyTabStyle(
                 binding.tabFilterAll,
@@ -175,27 +206,35 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 binding.tvFilterAllLabel,
                 selected == ExposureOverviewViewModel.Filter.ALL,
                 selectedBg,
+                selectedStroke,
                 selectedFg,
                 unselectedCountColor,
-                unselectedLabelColor);
+                unselectedLabelColor,
+                dp);
+
         applyTabStyle(
                 binding.tabFilterCalculated,
                 binding.tvFilterCalculatedCount,
                 binding.tvFilterCalculatedLabel,
                 selected == ExposureOverviewViewModel.Filter.CALCULATED,
                 selectedBg,
+                selectedStroke,
                 selectedFg,
                 unselectedCountColor,
-                unselectedLabelColor);
+                unselectedLabelColor,
+                dp);
+
         applyTabStyle(
                 binding.tabFilterMissing,
                 binding.tvFilterMissingCount,
                 binding.tvFilterMissingLabel,
                 selected == ExposureOverviewViewModel.Filter.MISSING,
                 selectedBg,
+                selectedStroke,
                 selectedFg,
                 unselectedCountColor,
-                unselectedLabelColor);
+                unselectedLabelColor,
+                dp);
     }
 
     private static void applyTabStyle(
@@ -204,10 +243,20 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             TextView labelTv,
             boolean isSelected,
             int selectedBg,
+            int selectedStroke,
             int selectedFg,
             int unselectedCountColor,
-            int unselectedLabelColor) {
-        tab.setBackgroundColor(isSelected ? selectedBg : Color.TRANSPARENT);
+            int unselectedLabelColor,
+            float dp) {
+        if (isSelected) {
+            GradientDrawable activePill = new GradientDrawable();
+            activePill.setCornerRadius(12f * dp);
+            activePill.setColor(selectedBg);
+            activePill.setStroke(Math.max(1, Math.round(1f * dp)), selectedStroke);
+            tab.setBackground(activePill);
+        } else {
+            tab.setBackgroundColor(Color.TRANSPARENT);
+        }
         countTv.setTextColor(isSelected ? selectedFg : unselectedCountColor);
         labelTv.setTextColor(isSelected ? selectedFg : unselectedLabelColor);
     }
@@ -226,9 +275,14 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 missing++;
             }
         }
-        binding.tvMonthSummary.setText(calculated + " of " + all.size() + " trajectory days calculated"
+        int total = all.size();
+        int pct = total > 0 ? Math.round((calculated * 100f) / total) : 0;
+        binding.tvMonthSummary.setText(calculated + " of " + total + " days calculated"
                 + (loading > 0 ? " · checking " + loading + "…" : ""));
-        binding.tvFilterAllCount.setText(String.valueOf(all.size()));
+        binding.tvMonthCoveragePct.setText(total > 0 ? pct + "%" : "");
+        binding.progressMonthCoverage.setProgressCompat(pct, true);
+
+        binding.tvFilterAllCount.setText(String.valueOf(total));
         binding.tvFilterCalculatedCount.setText(String.valueOf(calculated));
         binding.tvFilterMissingCount.setText(String.valueOf(missing));
     }

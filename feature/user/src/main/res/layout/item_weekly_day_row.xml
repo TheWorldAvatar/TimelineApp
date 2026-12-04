@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="?attr/selectableItemBackground"
-        android:minHeight="52dp"
+        android:minHeight="54dp"
         android:orientation="vertical"
         android:paddingVertical="10dp">
 
@@ -32,7 +32,7 @@
                 android:id="@+id/tv_day_trips"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
@@ -50,9 +50,9 @@
 
             <ImageView
                 android:id="@+id/iv_day_expand"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
-                android:layout_marginStart="4dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginStart="6dp"
                 android:contentDescription="Expand buffer details"
                 android:src="@drawable/ic_expand_more"
                 app:tint="?attr/colorOnSurfaceVariant" />
@@ -63,14 +63,14 @@
             android:id="@+id/day_bar_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="7dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <FrameLayout
                 android:id="@+id/day_bar_track"
                 android:layout_width="0dp"
-                android:layout_height="7dp"
+                android:layout_height="8dp"
                 android:layout_weight="1"
                 android:background="?attr/colorSurfaceVariant">
 
@@ -84,18 +84,19 @@
                     android:id="@+id/day_bar_mean_tick"
                     android:layout_width="2dp"
                     android:layout_height="match_parent"
-                    android:alpha="0.55"
+                    android:alpha="0.65"
                     android:background="?attr/colorOnSurface" />
             </FrameLayout>
 
             <TextView
                 android:id="@+id/tv_day_delta"
-                android:layout_width="86dp"
+                android:layout_width="88dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:fontFeatureSettings="tnum"
                 android:gravity="end"
-                android:textAppearance="@style/TextAppearance.Material3.LabelSmall" />
+                android:textAppearance="@style/TextAppearance.Material3.LabelSmall"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
@@ -104,8 +105,8 @@
         android:id="@+id/day_buffers_expanded"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
         android:orientation="vertical"
-        android:paddingBottom="10dp"
         android:visibility="gone" />
 
     <View

@@ -1,5 +1,6 @@
 package uk.ac.cam.cares.jps.user.exposure;
 
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -10,6 +11,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -148,44 +150,48 @@ public class CompareTripsFragment extends Fragment {
 
     private void renderSelectedTripStrip(List<ComparableTrip> selected) {
         binding.selectedTripsContainer.removeAllViews();
+        if (selected.isEmpty()) return;
+
         int surface = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorSurface, Color.WHITE);
-        int outline = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOutline, 0xFF899295);
+        int outlineVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
         int onSurface = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF0F172A);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
         int onSurfaceVariant = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF64748B);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
         int primary = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
         int errorColor = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorError, 0xFFBA1A1A);
 
-        for (int i = 0; i < selected.size(); i++) {
-            ComparableTrip trip = selected.get(i);
-            int seriesColor = TripPickerAdapter.SERIES_COLORS[i % TripPickerAdapter.SERIES_COLORS.length];
+        // Render selected dates stacked vertically (full-width cards for readable summaries)
+        for (int idx = 0; idx < selected.size(); idx++) {
+            ComparableTrip trip = selected.get(idx);
+            int seriesColor = TripPickerAdapter.SERIES_COLORS[idx % TripPickerAdapter.SERIES_COLORS.length];
 
             MaterialCardView card = new MaterialCardView(requireContext());
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cardLp.bottomMargin = dp(8);
+            if (idx < selected.size() - 1) {
+                cardLp.bottomMargin = dp(8);
+            }
             card.setLayoutParams(cardLp);
             card.setCardBackgroundColor(surface);
             card.setRadius(dp(14));
             card.setCardElevation(0f);
-            card.setStrokeWidth(dp(1));
-            card.setStrokeColor(outline);
+            card.setStrokeWidth(dp(idx == 0 ? 2 : 1));
+            card.setStrokeColor(idx == 0 ? seriesColor : outlineVariant);
 
             LinearLayout row = new LinearLayout(requireContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(8), dp(10));
+            row.setPadding(dp(12), dp(10), dp(6), dp(10));
 
             TextView badge = new TextView(requireContext());
-            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(26), dp(26));
-            badge.setLayoutParams(badgeLp);
+            badge.setLayoutParams(new LinearLayout.LayoutParams(dp(28), dp(28)));
             badge.setGravity(Gravity.CENTER);
-            badge.setText(TripPickerAdapter.SLOT_LETTERS[i]);
+            badge.setText(TripPickerAdapter.SLOT_LETTERS[idx]);
             badge.setTextColor(Color.WHITE);
             badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             badge.setTypeface(null, Typeface.BOLD);
@@ -195,28 +201,76 @@ public class CompareTripsFragment extends Fragment {
             badge.setBackground(badgeBg);
             row.addView(badge);
 
-            LinearLayout info = new LinearLayout(requireContext());
-            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+            LinearLayout infoCol = new LinearLayout(requireContext());
+            LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            infoLp.setMarginStart(dp(10));
-            info.setLayoutParams(infoLp);
-            info.setOrientation(LinearLayout.VERTICAL);
+            colLp.setMarginStart(dp(10));
+            infoCol.setLayoutParams(colLp);
+            infoCol.setOrientation(LinearLayout.VERTICAL);
 
-            TextView titleTv = new TextView(requireContext());
-            titleTv.setText(trip.title);
-            titleTv.setTextColor(onSurface);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            titleTv.setTypeface(null, Typeface.BOLD);
-            titleTv.setMaxLines(1);
-            titleTv.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(titleTv);
+            // Top line: Date + Baseline / Set as Baseline A / Retry
+            LinearLayout topLine = new LinearLayout(requireContext());
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
 
+            TextView dateTv = new TextView(requireContext());
+            LinearLayout.LayoutParams dtLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            dateTv.setLayoutParams(dtLp);
+            dateTv.setText(trip.dateLabel);
+            dateTv.setTextColor(onSurface);
+            dateTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            dateTv.setTypeface(null, Typeface.BOLD);
+            dateTv.setMaxLines(1);
+            dateTv.setEllipsize(TextUtils.TruncateAt.END);
+            topLine.addView(dateTv);
+
+            if (trip.metricsError != null && !trip.isLoadingMetrics) {
+                TextView retryTv = new TextView(requireContext());
+                retryTv.setText("Tap to retry");
+                retryTv.setTextColor(primary);
+                retryTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                retryTv.setTypeface(null, Typeface.BOLD);
+                retryTv.setPadding(dp(8), dp(2), dp(4), dp(2));
+                retryTv.setOnClickListener(v -> viewModel.retryTrip(trip.id));
+                topLine.addView(retryTv);
+            } else if (idx == 0) {
+                TextView baseTv = new TextView(requireContext());
+                baseTv.setText("Baseline");
+                baseTv.setTextColor(seriesColor);
+                baseTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                baseTv.setTypeface(null, Typeface.BOLD);
+                baseTv.setPadding(dp(8), dp(2), dp(8), dp(2));
+                GradientDrawable baseBg = new GradientDrawable();
+                baseBg.setCornerRadius(dp(6));
+                baseBg.setColor(Color.argb(28, Color.red(seriesColor),
+                        Color.green(seriesColor), Color.blue(seriesColor)));
+                baseTv.setBackground(baseBg);
+                topLine.addView(baseTv);
+            } else {
+                TextView makeBaseTv = new TextView(requireContext());
+                makeBaseTv.setText("Set as Baseline A");
+                makeBaseTv.setTextColor(primary);
+                makeBaseTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                makeBaseTv.setTypeface(null, Typeface.BOLD);
+                makeBaseTv.setPadding(dp(8), dp(2), dp(4), dp(2));
+                makeBaseTv.setOnClickListener(v -> viewModel.makeBaseline(trip.id));
+                topLine.addView(makeBaseTv);
+            }
+
+            infoCol.addView(topLine);
+
+            // Second line: Full trip summary / loading / error
             TextView subTv = new TextView(requireContext());
+            LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            subLp.topMargin = dp(2);
+            subTv.setLayoutParams(subLp);
             if (trip.isLoadingMetrics) {
                 int current = Math.min(trip.sessionsLoaded + 1, Math.max(1, trip.sessionsTotal));
                 int total = Math.max(1, trip.sessionsTotal);
                 subTv.setText(String.format(Locale.getDefault(),
-                        "Querying session %d of %d…", current, total));
+                        "Calculating (%d/%d)…", current, total));
                 subTv.setTextColor(primary);
             } else if (trip.metricsError != null) {
                 subTv.setText(trip.metricsError);
@@ -225,55 +279,21 @@ public class CompareTripsFragment extends Fragment {
                 subTv.setText(trip.formattedSummaryLine());
                 subTv.setTextColor(onSurfaceVariant);
             }
-            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             subTv.setFontFeatureSettings("tnum");
             subTv.setMaxLines(1);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(subTv);
-            row.addView(info);
+            infoCol.addView(subTv);
 
-            if (trip.metricsError != null && !trip.isLoadingMetrics) {
-                MaterialButton retryBtn = new MaterialButton(
-                        requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                retryBtn.setText("Retry");
-                retryBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                retryBtn.setTextColor(primary);
-                retryBtn.setMinHeight(dp(32));
-                retryBtn.setMinimumHeight(dp(32));
-                retryBtn.setInsetTop(0);
-                retryBtn.setInsetBottom(0);
-                retryBtn.setPadding(dp(10), 0, dp(10), 0);
-                retryBtn.setOnClickListener(v -> viewModel.retryTrip(trip.id));
-                row.addView(retryBtn);
-            } else if (i == 0) {
-                TextView baseTv = new TextView(requireContext());
-                baseTv.setText("Baseline");
-                baseTv.setTextColor(onSurfaceVariant);
-                baseTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                baseTv.setTypeface(null, Typeface.BOLD);
-                baseTv.setPadding(dp(6), 0, dp(4), 0);
-                row.addView(baseTv);
-            } else {
-                MaterialButton makeBaseBtn = new MaterialButton(
-                        requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
-                makeBaseBtn.setText("Make A");
-                makeBaseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-                makeBaseBtn.setTextColor(primary);
-                makeBaseBtn.setMinHeight(dp(32));
-                makeBaseBtn.setMinimumHeight(dp(32));
-                makeBaseBtn.setInsetTop(0);
-                makeBaseBtn.setInsetBottom(0);
-                makeBaseBtn.setPadding(dp(10), 0, dp(10), 0);
-                makeBaseBtn.setOnClickListener(v -> viewModel.makeBaseline(trip.id));
-                row.addView(makeBaseBtn);
-            }
+            row.addView(infoCol);
 
             ImageButton removeBtn = new ImageButton(requireContext());
-            LinearLayout.LayoutParams rmLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            LinearLayout.LayoutParams rmLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            rmLp.setMarginStart(dp(4));
             removeBtn.setLayoutParams(rmLp);
             removeBtn.setImageResource(uk.ac.cam.cares.jps.ui.base.R.drawable.ic_close_24);
             removeBtn.setBackgroundColor(Color.TRANSPARENT);
-            removeBtn.setContentDescription("Remove trip");
+            removeBtn.setContentDescription("Remove date");
             removeBtn.setColorFilter(onSurfaceVariant);
             removeBtn.setOnClickListener(v -> viewModel.removeSelectedTrip(trip.id));
             row.addView(removeBtn);
@@ -291,14 +311,10 @@ public class CompareTripsFragment extends Fragment {
         if (datasets == null || datasets.isEmpty()) return;
 
         for (String ds : datasets) {
-            Chip chip = new Chip(requireContext());
-            chip.setId(View.generateViewId());
-            chip.setText(ds);
-            chip.setCheckable(true);
-            chip.setChecked(ds.equals(activeDataset));
-            chip.setTag(ds);
+            Chip chip = buildCompactFilterChip(ds, ds, ds.equals(activeDataset));
             binding.datasetChipGroup.addView(chip);
         }
+
         binding.datasetChipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (checkedIds.isEmpty()) return;
             View checked = group.findViewById(checkedIds.get(0));
@@ -316,14 +332,11 @@ public class CompareTripsFragment extends Fragment {
         if (buffers == null || buffers.isEmpty()) return;
 
         for (String buf : buffers) {
-            Chip chip = new Chip(requireContext());
-            chip.setId(View.generateViewId());
-            chip.setText("-".equals(buf) ? "Direct" : buf);
-            chip.setCheckable(true);
-            chip.setChecked(buf.equals(activeBuffer));
-            chip.setTag(buf);
+            String label = "-".equals(buf) ? "Point" : buf;
+            Chip chip = buildCompactFilterChip(label, buf, buf.equals(activeBuffer));
             binding.bufferToggleGroup.addView(chip);
         }
+
         binding.bufferToggleGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (checkedIds.isEmpty()) return;
             View checked = group.findViewById(checkedIds.get(0));
@@ -333,9 +346,41 @@ public class CompareTripsFragment extends Fragment {
         });
     }
 
+    private Chip buildCompactFilterChip(String label, String tag, boolean checked) {
+        int primaryContainer = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorPrimaryContainer, 0xFFB0ECFF);
+        int onPrimaryContainer = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF001F27);
+        int surfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int onSurfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+        int primary = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int outlineVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
+
+        Chip chip = new Chip(requireContext());
+        chip.setId(View.generateViewId());
+        chip.setText(label);
+        chip.setTag(tag);
+        chip.setCheckable(true);
+        chip.setChecked(checked);
+        chip.setCheckedIconVisible(false);
+        chip.setChipMinHeight(dp(34));
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        chip.setChipCornerRadius(dp(10));
+        chip.setChipBackgroundColor(ColorStateList.valueOf(checked ? primaryContainer : surfaceVariant));
+        chip.setTextColor(checked ? onPrimaryContainer : onSurfaceVariant);
+        chip.setChipStrokeWidth(dp(1));
+        chip.setChipStrokeColor(ColorStateList.valueOf(checked ? primary : outlineVariant));
+        return chip;
+    }
+
     private void renderComparisonCards() {
         if (binding == null) return;
         binding.comparisonCardsContainer.removeAllViews();
+
         List<ComparableTrip> selected = readyTrips(viewModel.selectedTrips.getValue());
         String activeDataset = viewModel.selectedDataset.getValue();
         String activeBuffer = viewModel.selectedBuffer.getValue();
@@ -355,27 +400,41 @@ public class CompareTripsFragment extends Fragment {
 
         int surface = MaterialColors.getColor(
                 binding.getRoot(), com.google.android.material.R.attr.colorSurface, Color.WHITE);
-        int outline = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOutline, 0xFF899295);
+        int outlineVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
         int onSurface = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF0F172A);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
         int onSurfaceVariant = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF64748B);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
         int surfaceVariant = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFE2E8F0);
+                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int goodColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSecondary, 0xFF006D35);
+        int warnColor = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorError, 0xFFBA1A1A);
+        boolean lowerIsBetter = isLowerBetterDataset(activeDataset);
 
         for (String calcType : calcTypes) {
             double maxVal = Double.NEGATIVE_INFINITY;
             double minVal = Double.POSITIVE_INFINITY;
             Double baselineVal = null;
+            String minLabel = null;
+            String maxLabel = null;
             boolean isAvgMetric = false;
+
             for (int i = 0; i < selected.size(); i++) {
                 MetricEntry m = selected.get(i).findMetric(activeDataset, calcType, activeBuffer);
                 if (m != null) {
                     isAvgMetric = m.isAverage;
                     if (m.numericValue != null) {
-                        if (m.numericValue > maxVal) maxVal = m.numericValue;
-                        if (m.numericValue < minVal) minVal = m.numericValue;
+                        if (m.numericValue > maxVal) {
+                            maxVal = m.numericValue;
+                            maxLabel = TripPickerAdapter.SLOT_LETTERS[i] + " (" + selected.get(i).dateLabel + ")";
+                        }
+                        if (m.numericValue < minVal) {
+                            minVal = m.numericValue;
+                            minLabel = TripPickerAdapter.SLOT_LETTERS[i] + " (" + selected.get(i).dateLabel + ")";
+                        }
                         if (i == 0) baselineVal = m.numericValue;
                     }
                 }
@@ -390,7 +449,7 @@ public class CompareTripsFragment extends Fragment {
             card.setRadius(dp(16));
             card.setCardElevation(0f);
             card.setStrokeWidth(dp(1));
-            card.setStrokeColor(outline);
+            card.setStrokeColor(outlineVariant);
 
             LinearLayout body = new LinearLayout(requireContext());
             body.setOrientation(LinearLayout.VERTICAL);
@@ -405,17 +464,35 @@ public class CompareTripsFragment extends Fragment {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             titleTv.setText(calcType);
             titleTv.setTextColor(onSurface);
-            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             titleTv.setTypeface(null, Typeface.BOLD);
             header.addView(titleTv);
 
             TextView bufTv = new TextView(requireContext());
             String aggPrefix = isAvgMetric ? "Daily avg · " : "Daily total · ";
-            bufTv.setText("-".equals(activeBuffer) ? aggPrefix + activeDataset : aggPrefix + activeBuffer);
+            bufTv.setText("-".equals(activeBuffer) ? aggPrefix + "Point" : aggPrefix + activeBuffer);
             bufTv.setTextColor(onSurfaceVariant);
-            bufTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            bufTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             header.addView(bufTv);
             body.addView(header);
+
+            if (minLabel != null && maxLabel != null && maxVal > minVal) {
+                TextView insightTv = new TextView(requireContext());
+                LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                inLp.topMargin = dp(2);
+                insightTv.setLayoutParams(inLp);
+                insightTv.setText("Low: " + minLabel + "  ·  High: " + maxLabel);
+                insightTv.setTextColor(onSurfaceVariant);
+                insightTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                insightTv.setMaxLines(1);
+                insightTv.setEllipsize(TextUtils.TruncateAt.END);
+                body.addView(insightTv);
+            }
+
+            final float baselineRatio = baselineVal != null
+                    ? computeBarRatio(baselineVal, minVal, maxVal)
+                    : -1f;
 
             for (int i = 0; i < selected.size(); i++) {
                 ComparableTrip trip = selected.get(i);
@@ -425,7 +502,7 @@ public class CompareTripsFragment extends Fragment {
                 LinearLayout rowWrap = new LinearLayout(requireContext());
                 LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rwLp.topMargin = dp(10);
+                rwLp.topMargin = dp(12);
                 rowWrap.setLayoutParams(rwLp);
                 rowWrap.setOrientation(LinearLayout.VERTICAL);
 
@@ -433,107 +510,167 @@ public class CompareTripsFragment extends Fragment {
                 topRow.setOrientation(LinearLayout.HORIZONTAL);
                 topRow.setGravity(Gravity.CENTER_VERTICAL);
 
-                View dot = new View(requireContext());
-                dot.setLayoutParams(new LinearLayout.LayoutParams(dp(8), dp(8)));
-                GradientDrawable dotBg = new GradientDrawable();
-                dotBg.setShape(GradientDrawable.OVAL);
-                dotBg.setColor(seriesColor);
-                dot.setBackground(dotBg);
-                topRow.addView(dot);
+                TextView slotPill = new TextView(requireContext());
+                slotPill.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+                slotPill.setGravity(Gravity.CENTER);
+                slotPill.setText(TripPickerAdapter.SLOT_LETTERS[i]);
+                slotPill.setTextColor(Color.WHITE);
+                slotPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                slotPill.setTypeface(null, Typeface.BOLD);
+                GradientDrawable slotBg = new GradientDrawable();
+                slotBg.setCornerRadius(dp(6));
+                slotBg.setColor(seriesColor);
+                slotPill.setBackground(slotBg);
+                topRow.addView(slotPill);
 
                 TextView labelTv = new TextView(requireContext());
                 LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lblLp.setMarginStart(dp(6));
+                lblLp.setMarginStart(dp(8));
                 labelTv.setLayoutParams(lblLp);
-                labelTv.setText(TripPickerAdapter.SLOT_LETTERS[i] + " · " + trip.dateLabel);
+                labelTv.setText(trip.dateLabel);
                 labelTv.setTextColor(onSurface);
-                labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
                 labelTv.setMaxLines(1);
                 labelTv.setEllipsize(TextUtils.TruncateAt.END);
                 topRow.addView(labelTv);
 
-                TextView valueTv = new TextView(requireContext());
-                valueTv.setFontFeatureSettings("tnum");
-                valueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
                 if (m != null) {
-                    String valText = m.displayValue + (m.unit.isEmpty() ? "" : " " + m.unit);
-                    String deltaSuffix = "";
-                    int deltaColor = onSurfaceVariant;
+                    TextView valueTv = new TextView(requireContext());
+                    valueTv.setFontFeatureSettings("tnum");
+                    valueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                    valueTv.setTypeface(null, Typeface.BOLD);
+                    valueTv.setTextColor(onSurface);
+                    valueTv.setText(m.displayValue + (m.unit.isEmpty() ? "" : " " + m.unit));
+                    topRow.addView(valueTv);
+
+                    TextView deltaTag = new TextView(requireContext());
+                    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    dLp.setMarginStart(dp(6));
+                    deltaTag.setLayoutParams(dLp);
+                    deltaTag.setFontFeatureSettings("tnum");
+                    deltaTag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                    deltaTag.setTypeface(null, Typeface.BOLD);
+                    deltaTag.setPadding(dp(6), dp(2), dp(6), dp(2));
+
                     if (i == 0) {
-                        deltaSuffix = "  (Baseline)";
+                        deltaTag.setText("Base");
+                        deltaTag.setTextColor(onSurfaceVariant);
+                        GradientDrawable tagBg = new GradientDrawable();
+                        tagBg.setCornerRadius(dp(6));
+                        tagBg.setColor(surfaceVariant);
+                        deltaTag.setBackground(tagBg);
+                        topRow.addView(deltaTag);
                     } else if (baselineVal != null && Math.abs(baselineVal) > 1e-9 && m.numericValue != null) {
                         long pct = Math.round(((m.numericValue - baselineVal) / Math.abs(baselineVal)) * 100.0);
-                        deltaSuffix = pct > 0 ? "  (+" + pct + "%)" : "  (" + pct + "%)";
-                        if (pct > 0) deltaColor = 0xFFB45309;
-                        else if (pct < 0) deltaColor = 0xFF15803D;
+                        String txt = pct > 0 ? "+" + pct + "%" : pct + "%";
+                        int deltaFg = onSurfaceVariant;
+                        if (pct != 0) {
+                            boolean favorable = lowerIsBetter ? pct < 0 : pct > 0;
+                            deltaFg = favorable ? goodColor : warnColor;
+                        }
+                        deltaTag.setText(txt);
+                        deltaTag.setTextColor(deltaFg);
+                        GradientDrawable tagBg = new GradientDrawable();
+                        tagBg.setCornerRadius(dp(6));
+                        tagBg.setColor(Color.argb(26, Color.red(deltaFg), Color.green(deltaFg), Color.blue(deltaFg)));
+                        deltaTag.setBackground(tagBg);
+                        topRow.addView(deltaTag);
                     }
-                    valueTv.setText(valText + deltaSuffix);
-                    valueTv.setTextColor(deltaColor == onSurfaceVariant ? onSurface : deltaColor);
-                    valueTv.setTypeface(null, Typeface.BOLD);
                 } else {
-                    valueTv.setText("Not calculated");
-                    valueTv.setTextColor(onSurfaceVariant);
+                    TextView missingTv = new TextView(requireContext());
+                    missingTv.setText("Not calculated");
+                    missingTv.setTextColor(onSurfaceVariant);
+                    missingTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                    topRow.addView(missingTv);
                 }
-                topRow.addView(valueTv);
+
                 rowWrap.addView(topRow);
 
                 if (m != null && m.numericValue != null) {
-                    LinearLayout track = new LinearLayout(requireContext());
+                    FrameLayout trackFrame = new FrameLayout(requireContext());
                     LinearLayout.LayoutParams trkLp = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
-                    trkLp.topMargin = dp(4);
-                    track.setLayoutParams(trkLp);
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+                    trkLp.topMargin = dp(6);
+                    trackFrame.setLayoutParams(trkLp);
                     GradientDrawable trackBg = new GradientDrawable();
-                    trackBg.setCornerRadius(dp(4));
+                    trackBg.setCornerRadius(dp(5));
                     trackBg.setColor(surfaceVariant);
-                    track.setBackground(trackBg);
+                    trackFrame.setBackground(trackBg);
 
-                    float ratio;
-                    if (minVal < 0) {
-                        double span = maxVal - minVal;
-                        ratio = span > 1e-9
-                                ? (float) Math.max(0.06, Math.min(1.0, (m.numericValue - minVal) / span))
-                                : 0.5f;
-                    } else {
-                        ratio = maxVal > 0
-                                ? (float) Math.max(0.06, Math.min(1.0, m.numericValue / maxVal))
-                                : 0.06f;
-                    }
+                    float ratio = computeBarRatio(m.numericValue, minVal, maxVal);
                     View fill = new View(requireContext());
-                    fill.setLayoutParams(new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.MATCH_PARENT, ratio));
+                    fill.setLayoutParams(new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
                     GradientDrawable fillBg = new GradientDrawable();
-                    fillBg.setCornerRadius(dp(4));
+                    fillBg.setCornerRadius(dp(5));
                     fillBg.setColor(seriesColor);
                     fill.setBackground(fillBg);
-                    View spacer = new View(requireContext());
-                    spacer.setLayoutParams(new LinearLayout.LayoutParams(
-                            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - ratio));
-                    track.addView(fill);
-                    track.addView(spacer);
-                    rowWrap.addView(track);
+                    trackFrame.addView(fill);
+
+                    View baselineTick = new View(requireContext());
+                    baselineTick.setLayoutParams(new FrameLayout.LayoutParams(
+                            dp(2), ViewGroup.LayoutParams.MATCH_PARENT));
+                    baselineTick.setBackgroundColor(onSurface);
+                    baselineTick.setAlpha(0.55f);
+                    baselineTick.setVisibility(baselineRatio >= 0f ? View.VISIBLE : View.GONE);
+                    trackFrame.addView(baselineTick);
+
+                    trackFrame.post(() -> {
+                        int w = trackFrame.getWidth();
+                        if (w <= 0) return;
+                        ViewGroup.LayoutParams lp = fill.getLayoutParams();
+                        lp.width = Math.max(dp(6), Math.round(w * ratio));
+                        fill.setLayoutParams(lp);
+                        if (baselineRatio >= 0f) {
+                            float tickX = Math.max(0f, Math.min(w - dp(2), w * baselineRatio - dp(1)));
+                            baselineTick.setTranslationX(tickX);
+                        }
+                    });
+
+                    rowWrap.addView(trackFrame);
                 } else if (m == null) {
                     TextView missingTrack = new TextView(requireContext());
                     LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     mLp.topMargin = dp(4);
                     missingTrack.setLayoutParams(mLp);
-                    missingTrack.setPadding(dp(8), dp(4), dp(8), dp(4));
-                    missingTrack.setText("Run exposure calculation for this dataset/buffer");
+                    missingTrack.setPadding(dp(10), dp(5), dp(10), dp(5));
+                    missingTrack.setText("Run exposure calculation for this dataset and buffer");
                     missingTrack.setTextColor(onSurfaceVariant);
-                    missingTrack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                    missingTrack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                     GradientDrawable missingBg = new GradientDrawable();
-                    missingBg.setCornerRadius(dp(6));
-                    missingBg.setStroke(dp(1), outline, dp(4), dp(3));
+                    missingBg.setCornerRadius(dp(8));
+                    missingBg.setStroke(dp(1), outlineVariant, dp(4), dp(3));
                     missingTrack.setBackground(missingBg);
                     rowWrap.addView(missingTrack);
                 }
+
                 body.addView(rowWrap);
             }
+
             card.addView(body);
             binding.comparisonCardsContainer.addView(card);
         }
+    }
+
+    private static float computeBarRatio(double value, double minVal, double maxVal) {
+        if (minVal < 0) {
+            double span = maxVal - minVal;
+            return span > 1e-9
+                    ? (float) Math.max(0.06, Math.min(1.0, (value - minVal) / span))
+                    : 0.5f;
+        }
+        return maxVal > 0
+                ? (float) Math.max(0.06, Math.min(1.0, value / maxVal))
+                : 0.06f;
+    }
+
+    private static boolean isLowerBetterDataset(@Nullable String ds) {
+        if (ds == null) return true;
+        String lower = ds.toLowerCase(Locale.ROOT);
+        return !(lower.contains("ndvi") || lower.contains("gvi")
+                || lower.contains("green") || lower.contains("park"));
     }
 
     private void renderMetricsMatrix(List<ComparableTrip> selected) {
@@ -541,34 +678,36 @@ public class CompareTripsFragment extends Fragment {
         binding.matrixTableContainer.removeAllViews();
 
         int onSurface = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF0F172A);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
         int onSurfaceVariant = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF64748B);
-        int outline = MaterialColors.getColor(
-                binding.getRoot(), com.google.android.material.R.attr.colorOutline, 0xFFE2E8F0);
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+        int outlineVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
+        int surfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
 
         Map<String, String[]> combos = new LinkedHashMap<>();
         for (ComparableTrip trip : selected) {
             for (MetricEntry m : trip.metrics) {
                 String k = m.dataset + "|" + m.calcType + "|" + m.buffer;
-                combos.putIfAbsent(k, new String[]{m.dataset, m.calcType, m.buffer});
+                combos.putIfAbsent(k, new String[]{m.dataset, m.calcType, m.buffer, m.unit});
             }
         }
 
-        // Measure the widest value in each day column so large numbers never wrap or clip
         TextView measurer = new TextView(requireContext());
         measurer.setFontFeatureSettings("tnum");
-        measurer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        measurer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
 
-        int labelColWidth = dp(150);
-        int minColWidth = dp(64);
+        int labelColWidth = dp(156);
+        int minColWidth = dp(76);
         int colGap = dp(12);
         int[] colWidths = new int[selected.size()];
         int totalWidth = labelColWidth;
-
         for (int i = 0; i < selected.size(); i++) {
-            float maxTextPx = measurer.getPaint().measureText(TripPickerAdapter.SLOT_LETTERS[i]);
             ComparableTrip trip = selected.get(i);
+            float maxTextPx = Math.max(
+                    measurer.getPaint().measureText(TripPickerAdapter.SLOT_LETTERS[i]),
+                    measurer.getPaint().measureText(trip.dateLabel));
             for (String[] combo : combos.values()) {
                 MetricEntry m = trip.findMetric(combo[0], combo[1], combo[2]);
                 String text = m != null ? m.displayValue : "–";
@@ -580,41 +719,66 @@ public class CompareTripsFragment extends Fragment {
 
         LinearLayout headerRow = new LinearLayout(requireContext());
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
-        headerRow.setPadding(0, 0, 0, dp(8));
+        headerRow.setGravity(Gravity.BOTTOM);
+        headerRow.setPadding(dp(6), 0, dp(6), dp(8));
 
         TextView metricCol = new TextView(requireContext());
         metricCol.setLayoutParams(new LinearLayout.LayoutParams(labelColWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
-        metricCol.setText("Dataset · Metric · Buffer");
+        metricCol.setText("Dataset · Metric");
         metricCol.setTextColor(onSurfaceVariant);
         metricCol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         metricCol.setTypeface(null, Typeface.BOLD);
         headerRow.addView(metricCol);
 
         for (int i = 0; i < selected.size(); i++) {
-            TextView tripCol = new TextView(requireContext());
-            tripCol.setLayoutParams(new LinearLayout.LayoutParams(colWidths[i], ViewGroup.LayoutParams.WRAP_CONTENT));
-            tripCol.setPadding(colGap, 0, 0, 0);
-            tripCol.setGravity(Gravity.END);
-            tripCol.setMaxLines(1);
-            tripCol.setText(TripPickerAdapter.SLOT_LETTERS[i]);
-            tripCol.setTextColor(TripPickerAdapter.SERIES_COLORS[i % TripPickerAdapter.SERIES_COLORS.length]);
-            tripCol.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            tripCol.setTypeface(null, Typeface.BOLD);
-            headerRow.addView(tripCol);
+            LinearLayout colHead = new LinearLayout(requireContext());
+            colHead.setLayoutParams(new LinearLayout.LayoutParams(colWidths[i], ViewGroup.LayoutParams.WRAP_CONTENT));
+            colHead.setPadding(colGap, 0, 0, 0);
+            colHead.setGravity(Gravity.END);
+            colHead.setOrientation(LinearLayout.VERTICAL);
+
+            TextView slotTv = new TextView(requireContext());
+            slotTv.setGravity(Gravity.END);
+            slotTv.setMaxLines(1);
+            slotTv.setText(TripPickerAdapter.SLOT_LETTERS[i]);
+            slotTv.setTextColor(TripPickerAdapter.SERIES_COLORS[i % TripPickerAdapter.SERIES_COLORS.length]);
+            slotTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            slotTv.setTypeface(null, Typeface.BOLD);
+            colHead.addView(slotTv);
+
+            TextView dateSubTv = new TextView(requireContext());
+            dateSubTv.setGravity(Gravity.END);
+            dateSubTv.setMaxLines(1);
+            dateSubTv.setEllipsize(TextUtils.TruncateAt.END);
+            dateSubTv.setText(selected.get(i).dateLabel);
+            dateSubTv.setTextColor(onSurfaceVariant);
+            dateSubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            colHead.addView(dateSubTv);
+
+            headerRow.addView(colHead);
         }
         binding.matrixTableContainer.addView(headerRow);
 
         View divider = new View(requireContext());
-        divider.setLayoutParams(new LinearLayout.LayoutParams(totalWidth, dp(1)));
-        divider.setBackgroundColor(outline);
-        divider.setAlpha(0.25f);
+        divider.setLayoutParams(new LinearLayout.LayoutParams(totalWidth + dp(12), dp(1)));
+        divider.setBackgroundColor(outlineVariant);
         binding.matrixTableContainer.addView(divider);
 
+        int zebraBg = Color.argb(65, Color.red(surfaceVariant),
+                Color.green(surfaceVariant), Color.blue(surfaceVariant));
+        int rowIdx = 0;
         for (String[] combo : combos.values()) {
             LinearLayout row = new LinearLayout(requireContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(0, dp(8), 0, dp(8));
+            row.setPadding(dp(6), dp(9), dp(6), dp(9));
+            if (rowIdx % 2 == 1) {
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(8));
+                bg.setColor(zebraBg);
+                row.setBackground(bg);
+            }
+            rowIdx++;
 
             LinearLayout labelCol = new LinearLayout(requireContext());
             labelCol.setLayoutParams(new LinearLayout.LayoutParams(labelColWidth, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -624,19 +788,23 @@ public class CompareTripsFragment extends Fragment {
             TextView dsTv = new TextView(requireContext());
             dsTv.setText(combo[0]);
             dsTv.setTextColor(onSurface);
-            dsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            dsTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             dsTv.setTypeface(null, Typeface.BOLD);
             dsTv.setMaxLines(1);
             dsTv.setEllipsize(TextUtils.TruncateAt.END);
             labelCol.addView(dsTv);
 
+            String sub = combo[1]
+                    + ("-".equals(combo[2]) ? "" : " · " + combo[2])
+                    + (combo[3] == null || combo[3].isEmpty() ? "" : " (" + combo[3] + ")");
             TextView subTv = new TextView(requireContext());
-            subTv.setText(combo[1] + ("-".equals(combo[2]) ? "" : " · " + combo[2]));
+            subTv.setText(sub);
             subTv.setTextColor(onSurfaceVariant);
             subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             subTv.setMaxLines(1);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             labelCol.addView(subTv);
+
             row.addView(labelCol);
 
             for (int i = 0; i < selected.size(); i++) {
@@ -648,11 +816,13 @@ public class CompareTripsFragment extends Fragment {
                 cell.setGravity(Gravity.END);
                 cell.setMaxLines(1);
                 cell.setFontFeatureSettings("tnum");
-                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                cell.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                cell.setTypeface(null, m != null ? Typeface.BOLD : Typeface.NORMAL);
                 cell.setText(m != null ? m.displayValue : "–");
                 cell.setTextColor(m != null ? onSurface : onSurfaceVariant);
                 row.addView(cell);
             }
+
             binding.matrixTableContainer.addView(row);
         }
     }
@@ -673,6 +843,7 @@ public class CompareTripsFragment extends Fragment {
         sheetBinding.btnPickerRefresh.setOnClickListener(v -> viewModel.refreshPickerMonth());
 
         DateTimeFormatter monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault());
+
         viewModel.pickerMonth.observe(getViewLifecycleOwner(), month -> {
             if (month != null) {
                 sheetBinding.tvPickerMonth.setText(month.format(monthFmt));
@@ -681,8 +852,10 @@ public class CompareTripsFragment extends Fragment {
                 sheetBinding.btnPickerNextMonth.setAlpha(canNext ? 1f : 0.35f);
             }
         });
+
         viewModel.isPickerLoading.observe(getViewLifecycleOwner(), loading ->
                 sheetBinding.pickerProgress.setVisibility(Boolean.TRUE.equals(loading) ? View.VISIBLE : View.GONE));
+
         viewModel.pickerTrips.observe(getViewLifecycleOwner(), trips -> {
             List<ComparableTrip> selected = viewModel.selectedTrips.getValue();
             adapter.submitData(trips, selected);
@@ -690,20 +863,77 @@ public class CompareTripsFragment extends Fragment {
                     && !Boolean.TRUE.equals(viewModel.isPickerLoading.getValue());
             sheetBinding.tvPickerEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
         });
+
         viewModel.selectedTrips.observe(getViewLifecycleOwner(), selected -> {
             adapter.submitData(viewModel.pickerTrips.getValue(), selected);
             int count = selected == null ? 0 : selected.size();
             sheetBinding.tvPickerSubtitle.setText(String.format(
                     Locale.getDefault(), "%d of %d selected · Pick 2 to 4 dates",
                     count, CompareTripsViewModel.MAX_SELECTED_TRIPS));
+            renderPickerSelectedSlots(sheetBinding.pickerSelectedSlots, selected);
         });
+
         viewModel.pickerError.observe(getViewLifecycleOwner(), err -> {
             if (err != null) {
                 sheetBinding.tvPickerEmpty.setText(err);
                 sheetBinding.tvPickerEmpty.setVisibility(View.VISIBLE);
             }
         });
+
+        renderPickerSelectedSlots(sheetBinding.pickerSelectedSlots, viewModel.selectedTrips.getValue());
         dialog.show();
+    }
+
+    private void renderPickerSelectedSlots(LinearLayout container, @Nullable List<ComparableTrip> selected) {
+        container.removeAllViews();
+        if (selected == null || selected.isEmpty()) {
+            container.setVisibility(View.GONE);
+            return;
+        }
+        container.setVisibility(View.VISIBLE);
+        int surfaceVariant = MaterialColors.getColor(
+                container, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int onSurface = MaterialColors.getColor(
+                container, com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
+
+        for (int i = 0; i < selected.size(); i++) {
+            ComparableTrip trip = selected.get(i);
+            int seriesColor = TripPickerAdapter.SERIES_COLORS[i % TripPickerAdapter.SERIES_COLORS.length];
+
+            LinearLayout chip = new LinearLayout(requireContext());
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) cLp.setMarginStart(dp(6));
+            chip.setLayoutParams(cLp);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setPadding(dp(8), dp(4), dp(10), dp(4));
+            GradientDrawable chipBg = new GradientDrawable();
+            chipBg.setCornerRadius(dp(8));
+            chipBg.setColor(surfaceVariant);
+            chipBg.setStroke(dp(1), seriesColor);
+            chip.setBackground(chipBg);
+
+            TextView badge = new TextView(requireContext());
+            badge.setText(TripPickerAdapter.SLOT_LETTERS[i]);
+            badge.setTextColor(seriesColor);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            badge.setTypeface(null, Typeface.BOLD);
+            chip.addView(badge);
+
+            TextView date = new TextView(requireContext());
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dLp.setMarginStart(dp(5));
+            date.setLayoutParams(dLp);
+            date.setText(trip.dateLabel);
+            date.setTextColor(onSurface);
+            date.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            chip.addView(date);
+
+            chip.setOnClickListener(v -> viewModel.removeSelectedTrip(trip.id));
+            container.addView(chip);
+        }
     }
 
     private int dp(int value) {

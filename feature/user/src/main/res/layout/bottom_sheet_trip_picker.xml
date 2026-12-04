@@ -6,19 +6,19 @@
     android:orientation="vertical"
     android:paddingHorizontal="16dp"
     android:paddingTop="12dp"
-    android:paddingBottom="16dp">
+    android:paddingBottom="18dp">
 
     <View
-        android:layout_width="40dp"
+        android:layout_width="36dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:alpha="0.4"
+        android:alpha="0.35"
         android:background="?attr/colorOnSurfaceVariant" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="14dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -33,12 +33,14 @@
                 android:layout_height="wrap_content"
                 android:text="Select Dates to Compare"
                 android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:textColor="?attr/colorOnSurface"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tv_picker_subtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:text="Pick 2 to 4 calculated dates"
                 android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
@@ -47,12 +49,26 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_picker_done"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="42dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:minHeight="40dp"
+            android:minHeight="42dp"
             android:text="Done" />
     </LinearLayout>
+
+    <!-- Live Selected A-D Slots Strip -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/picker_selected_slots"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
 
     <!-- Month Stepper + Refresh -->
     <LinearLayout
@@ -64,8 +80,8 @@
 
         <ImageButton
             android:id="@+id/btn_picker_prev_month"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Previous month"
             android:src="@drawable/ic_back_arrow"
@@ -78,12 +94,13 @@
             android:layout_weight="1"
             android:gravity="center"
             android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
-            android:textColor="?attr/colorOnSurface" />
+            android:textColor="?attr/colorOnSurface"
+            android:textStyle="bold" />
 
         <ImageButton
             android:id="@+id/btn_picker_next_month"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Next month"
             android:src="@drawable/ic_chevron_right"
@@ -91,8 +108,8 @@
 
         <ImageButton
             android:id="@+id/btn_picker_refresh"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Refresh month"
             android:src="@drawable/ic_refresh_24"
@@ -121,7 +138,7 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rv_picker_trips"
         android:layout_width="match_parent"
-        android:layout_height="360dp"
+        android:layout_height="340dp"
         android:layout_marginTop="8dp"
         android:clipToPadding="false" />
 </LinearLayout>

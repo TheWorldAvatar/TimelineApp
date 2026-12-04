@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.MotionEvent;
@@ -56,14 +57,20 @@ public class WeeklyTrendChartView extends View {
     private final Paint nodeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint emptyMarkerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crosshairPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint guideBandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tooltipBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tooltipStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tooltipTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path linePath = new Path();
     private final Path areaPath = new Path();
     private final Path bandPath = new Path();
     private final RectF barRect = new RectF();
+    private final RectF tooltipRect = new RectF();
 
     private int primaryColor;
     private int surfaceColor;
+    private int onSurfaceColor;
     private int mutedTextColor;
 
     public WeeklyTrendChartView(Context context) {
@@ -86,6 +93,8 @@ public class WeeklyTrendChartView extends View {
                 this, com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
         surfaceColor = MaterialColors.getColor(
                 this, com.google.android.material.R.attr.colorSurface, Color.WHITE);
+        onSurfaceColor = MaterialColors.getColor(
+                this, com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
         mutedTextColor = MaterialColors.getColor(
                 this, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
         int outlineColor = MaterialColors.getColor(
@@ -95,14 +104,14 @@ public class WeeklyTrendChartView extends View {
         currentPadRight = dp(16f);
 
         gridPaint.setColor(outlineColor);
-        gridPaint.setAlpha(110);
+        gridPaint.setAlpha(115);
         gridPaint.setStrokeWidth(dp(1f));
 
         axisTextPaint.setColor(mutedTextColor);
         axisTextPaint.setTextSize(sp(10.5f));
 
         baselinePaint.setColor(mutedTextColor);
-        baselinePaint.setAlpha(170);
+        baselinePaint.setAlpha(165);
         baselinePaint.setStrokeWidth(dp(1.2f));
         baselinePaint.setPathEffect(new DashPathEffect(new float[]{dp(4f), dp(4f)}, 0));
 
@@ -112,12 +121,12 @@ public class WeeklyTrendChartView extends View {
 
         linePaint.setColor(primaryColor);
         linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(dp(2.4f));
+        linePaint.setStrokeWidth(dp(2.5f));
         linePaint.setStrokeCap(Paint.Cap.ROUND);
         linePaint.setStrokeJoin(Paint.Join.ROUND);
 
         gapLinePaint.setColor(mutedTextColor);
-        gapLinePaint.setAlpha(155);
+        gapLinePaint.setAlpha(150);
         gapLinePaint.setStyle(Paint.Style.STROKE);
         gapLinePaint.setStrokeWidth(dp(1.8f));
         gapLinePaint.setStrokeCap(Paint.Cap.ROUND);
@@ -126,7 +135,7 @@ public class WeeklyTrendChartView extends View {
         fillPaint.setStyle(Paint.Style.FILL);
 
         bandPaint.setColor(primaryColor);
-        bandPaint.setAlpha(34);
+        bandPaint.setAlpha(36);
         bandPaint.setStyle(Paint.Style.FILL);
 
         barPaint.setStyle(Paint.Style.FILL);
@@ -135,12 +144,12 @@ public class WeeklyTrendChartView extends View {
         nodeFillPaint.setStyle(Paint.Style.FILL);
 
         nodeHaloPaint.setColor(primaryColor);
-        nodeHaloPaint.setAlpha(48);
+        nodeHaloPaint.setAlpha(46);
         nodeHaloPaint.setStyle(Paint.Style.FILL);
 
         nodeRingPaint.setColor(primaryColor);
         nodeRingPaint.setStyle(Paint.Style.STROKE);
-        nodeRingPaint.setStrokeWidth(dp(2.2f));
+        nodeRingPaint.setStrokeWidth(dp(2.3f));
 
         emptyMarkerPaint.setColor(mutedTextColor);
         emptyMarkerPaint.setStyle(Paint.Style.STROKE);
@@ -150,6 +159,23 @@ public class WeeklyTrendChartView extends View {
         crosshairPaint.setAlpha(155);
         crosshairPaint.setStrokeWidth(dp(1.2f));
         crosshairPaint.setPathEffect(new DashPathEffect(new float[]{dp(3.5f), dp(3.5f)}, 0));
+
+        guideBandPaint.setColor(primaryColor);
+        guideBandPaint.setAlpha(18);
+        guideBandPaint.setStyle(Paint.Style.FILL);
+
+        tooltipBgPaint.setColor(surfaceColor);
+        tooltipBgPaint.setStyle(Paint.Style.FILL);
+
+        tooltipStrokePaint.setColor(primaryColor);
+        tooltipStrokePaint.setAlpha(160);
+        tooltipStrokePaint.setStyle(Paint.Style.STROKE);
+        tooltipStrokePaint.setStrokeWidth(dp(1f));
+
+        tooltipTextPaint.setColor(onSurfaceColor);
+        tooltipTextPaint.setTextSize(sp(10.5f));
+        tooltipTextPaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+        tooltipTextPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     public void setData(List<WeekPoint> newPoints, int newSelectedIndex,
@@ -164,6 +190,12 @@ public class WeeklyTrendChartView extends View {
         this.showRangeBand = showBand && !isBarMode;
         this.barMode = isBarMode;
         this.useDailyRangeScale = dailyRangeScale;
+        if (selectedIndex >= 0 && selectedIndex < this.points.size()) {
+            WeekPoint p = this.points.get(selectedIndex);
+            setContentDescription(p.hasData
+                    ? p.weekLabel + ", " + formatBaseline(p.displayValue) + " " + p.unit
+                    : p.weekLabel + ", no data");
+        }
         invalidate();
     }
 
@@ -180,6 +212,7 @@ public class WeeklyTrendChartView extends View {
         double rawMax = -Double.MAX_VALUE;
         double sum = 0.0;
         int dataCount = 0;
+
         for (WeekPoint p : points) {
             if (!p.hasData) continue;
             dataCount++;
@@ -194,8 +227,8 @@ public class WeeklyTrendChartView extends View {
             rawMax = Math.max(rawMax, hi);
         }
         if (dataCount == 0) return;
-        double periodAvg = sum / dataCount;
 
+        double periodAvg = sum / dataCount;
         double[] yBounds = computeNiceAxisBounds(rawMin, rawMax);
         double yMin = yBounds[0];
         double yMax = yBounds[1];
@@ -211,13 +244,22 @@ public class WeeklyTrendChartView extends View {
 
         float padLeft = Math.min(getWidth() * 0.42f, Math.max(dp(44f), maxLabelWidth + dp(14f)));
         float padRight = dp(16f);
-        float padTop = dp(20f);
+        float padTop = dp(32f);
         float padBottom = dp(26f);
         currentPadLeft = padLeft;
         currentPadRight = padRight;
 
         float plotW = Math.max(1f, getWidth() - padLeft - padRight);
         float plotH = Math.max(1f, getHeight() - padTop - padBottom);
+
+        // Selected column subtle guide band
+        if (selectedIndex >= 0 && selectedIndex < points.size()) {
+            float slotW = plotW / Math.max(1, points.size());
+            float cx = xFor(selectedIndex, padLeft, plotW);
+            float halfBand = Math.min(dp(18f), slotW * 0.46f);
+            barRect.set(cx - halfBand, padTop, cx + halfBand, padTop + plotH);
+            canvas.drawRoundRect(barRect, dp(6f), dp(6f), guideBandPaint);
+        }
 
         // 4 horizontal gridlines + Y-axis labels
         axisTextPaint.setColor(mutedTextColor);
@@ -244,6 +286,8 @@ public class WeeklyTrendChartView extends View {
             drawLineChart(canvas, padLeft, padTop, plotW, plotH, yMin, yMax);
         }
 
+        drawSelectedCallout(canvas, padLeft, padTop, plotW, plotH, yMin, yMax);
+
         // X-axis week labels
         axisTextPaint.setTextAlign(Paint.Align.CENTER);
         int stepX = points.size() <= 6 ? 1 : Math.max(1, (int) Math.ceil(points.size() / 5.0));
@@ -255,6 +299,34 @@ public class WeeklyTrendChartView extends View {
                 canvas.drawText(points.get(i).weekLabel, x, getHeight() - dp(6f), axisTextPaint);
             }
         }
+    }
+
+    private void drawSelectedCallout(Canvas canvas, float padLeft, float padTop,
+                                     float plotW, float plotH, double yMin, double yMax) {
+        if (selectedIndex < 0 || selectedIndex >= points.size()) return;
+        WeekPoint p = points.get(selectedIndex);
+        String label = p.hasData
+                ? p.weekLabel + " · " + formatBaseline(p.displayValue) + (p.unit.isEmpty() ? "" : " " + p.unit)
+                : p.weekLabel + " · No data";
+
+        float textW = tooltipTextPaint.measureText(label);
+        float pillW = textW + dp(14f);
+        float pillH = dp(20f);
+        float anchorX = xFor(selectedIndex, padLeft, plotW);
+        float anchorY = p.hasData
+                ? yFor(p.displayValue, yMin, yMax, padTop, plotH)
+                : (padTop + plotH - dp(8f));
+
+        float left = Math.max(padLeft, Math.min(padLeft + plotW - pillW, anchorX - pillW / 2f));
+        float top = Math.max(dp(4f), anchorY - pillH - dp(10f));
+
+        tooltipRect.set(left, top, left + pillW, top + pillH);
+        canvas.drawRoundRect(tooltipRect, dp(7f), dp(7f), tooltipBgPaint);
+        canvas.drawRoundRect(tooltipRect, dp(7f), dp(7f), tooltipStrokePaint);
+
+        Paint.FontMetrics fm = tooltipTextPaint.getFontMetrics();
+        float textY = tooltipRect.centerY() - (fm.ascent + fm.descent) / 2f;
+        canvas.drawText(label, tooltipRect.centerX(), textY, tooltipTextPaint);
     }
 
     private double[] computeNiceAxisBounds(double rawMin, double rawMax) {
@@ -269,7 +341,6 @@ public class WeeklyTrendChartView extends View {
             rawMin = rawMin > 0 ? Math.max(0.0, rawMin - pad) : rawMin - pad;
             rawMax += pad;
         }
-
         double span = rawMax - rawMin;
         boolean anchorZero = rawMin >= 0.0 && rawMin <= rawMax * 0.4;
         double anchorMin = anchorZero ? 0.0 : rawMin - span * 0.04;
@@ -328,7 +399,7 @@ public class WeeklyTrendChartView extends View {
             }
         }
 
-        int startAlpha = Color.argb(65, Color.red(primaryColor),
+        int startAlpha = Color.argb(68, Color.red(primaryColor),
                 Color.green(primaryColor), Color.blue(primaryColor));
         int endAlpha = Color.argb(4, Color.red(primaryColor),
                 Color.green(primaryColor), Color.blue(primaryColor));
@@ -382,26 +453,25 @@ public class WeeklyTrendChartView extends View {
 
                 linePath.reset();
                 buildMonotonePath(linePath, runXs, runYs, false);
+
                 areaPath.set(linePath);
                 areaPath.lineTo(runXs[runLen - 1], padTop + plotH);
                 areaPath.lineTo(runXs[0], padTop + plotH);
                 areaPath.close();
                 fillPaint.setShader(areaShader);
                 canvas.drawPath(areaPath, fillPaint);
+
                 canvas.drawPath(linePath, linePaint);
             }
-
             prevRunEnd = runEnd;
             i++;
         }
 
-        // Crosshair on selected week
         if (selectedIndex >= 0 && selectedIndex < n) {
             float selX = xs[selectedIndex];
             canvas.drawLine(selX, padTop, selX, padTop + plotH, crosshairPaint);
         }
 
-        // Nodes + empty-week baseline markers
         float emptyY = padTop + plotH - dp(4f);
         for (int idx = 0; idx < n; idx++) {
             boolean isSelected = (idx == selectedIndex);
@@ -417,9 +487,9 @@ public class WeeklyTrendChartView extends View {
                 continue;
             }
             if (isSelected) {
-                canvas.drawCircle(xs[idx], ys[idx], dp(9f), nodeHaloPaint);
+                canvas.drawCircle(xs[idx], ys[idx], dp(9.5f), nodeHaloPaint);
             }
-            float r = isSelected ? dp(5f) : (n > 16 ? dp(2.2f) : dp(3.2f));
+            float r = isSelected ? dp(5.2f) : (n > 16 ? dp(2.3f) : dp(3.2f));
             nodeFillPaint.setColor(isSelected ? primaryColor : surfaceColor);
             canvas.drawCircle(xs[idx], ys[idx], r, nodeFillPaint);
             canvas.drawCircle(xs[idx], ys[idx], r, nodeRingPaint);
@@ -430,8 +500,8 @@ public class WeeklyTrendChartView extends View {
                               double yMin, double yMax) {
         int n = points.size();
         float slotW = plotW / Math.max(1, n);
-        float barW = Math.min(dp(26f), Math.max(dp(6f), slotW * 0.58f));
-        float radius = Math.min(dp(5f), barW / 3f);
+        float barW = Math.min(dp(28f), Math.max(dp(6f), slotW * 0.58f));
+        float radius = Math.min(dp(6f), barW / 3f);
         float bottom = padTop + plotH;
 
         for (int i = 0; i < n; i++) {
@@ -445,10 +515,10 @@ public class WeeklyTrendChartView extends View {
                 canvas.drawRoundRect(barRect, dp(1.5f), dp(1.5f), barPaint);
                 continue;
             }
-            float top = Math.min(bottom - dp(3f),
+            float top = Math.min(bottom - dp(4f),
                     yFor(p.displayValue, yMin, yMax, padTop, plotH));
             barPaint.setColor(primaryColor);
-            barPaint.setAlpha(isSelected ? 242 : 88);
+            barPaint.setAlpha(isSelected ? 245 : 92);
             barRect.set(cx - barW / 2f, top, cx + barW / 2f, bottom);
             canvas.drawRoundRect(barRect, radius, radius, barPaint);
         }
@@ -467,7 +537,6 @@ public class WeeklyTrendChartView extends View {
             path.lineTo(xs[1], ys[1]);
             return;
         }
-
         float[] dx = new float[n - 1];
         float[] slopes = new float[n - 1];
         for (int i = 0; i < n - 1; i++) {
@@ -475,7 +544,6 @@ public class WeeklyTrendChartView extends View {
             float dy = ys[i + 1] - ys[i];
             slopes[i] = Math.abs(dx[i]) > 1e-4f ? dy / dx[i] : 0f;
         }
-
         float[] tangents = new float[n];
         tangents[0] = slopes[0];
         tangents[n - 1] = slopes[n - 2];
@@ -488,7 +556,6 @@ public class WeeklyTrendChartView extends View {
                 tangents[i] = (w1 + w2) / (w1 / slopes[i - 1] + w2 / slopes[i]);
             }
         }
-
         for (int i = 0; i < n - 1; i++) {
             float seg = dx[i] / 3f;
             float cp1x = xs[i] + seg;
