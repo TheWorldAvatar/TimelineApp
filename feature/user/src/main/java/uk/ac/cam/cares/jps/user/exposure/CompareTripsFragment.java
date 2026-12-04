@@ -56,7 +56,7 @@ public class CompareTripsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentCompareTripsBinding.inflate(inflater, container, false);
-        viewModel = new ViewModelProvider(this).get(CompareTripsViewModel.class);
+        viewModel = new ViewModelProvider(requireActivity()).get(CompareTripsViewModel.class);
         return binding.getRoot();
     }
 

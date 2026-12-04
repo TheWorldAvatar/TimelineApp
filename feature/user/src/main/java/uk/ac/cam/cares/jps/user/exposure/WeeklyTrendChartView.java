@@ -47,12 +47,14 @@ public class WeeklyTrendChartView extends View {
     private final Paint baselinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint baselineTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gapLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bandPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint nodeFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint nodeHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint nodeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint emptyMarkerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crosshairPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Path linePath = new Path();
@@ -114,6 +116,13 @@ public class WeeklyTrendChartView extends View {
         linePaint.setStrokeCap(Paint.Cap.ROUND);
         linePaint.setStrokeJoin(Paint.Join.ROUND);
 
+        gapLinePaint.setColor(mutedTextColor);
+        gapLinePaint.setAlpha(155);
+        gapLinePaint.setStyle(Paint.Style.STROKE);
+        gapLinePaint.setStrokeWidth(dp(1.8f));
+        gapLinePaint.setStrokeCap(Paint.Cap.ROUND);
+        gapLinePaint.setPathEffect(new DashPathEffect(new float[]{dp(4f), dp(4f)}, 0));
+
         fillPaint.setStyle(Paint.Style.FILL);
 
         bandPaint.setColor(primaryColor);
@@ -132,6 +141,10 @@ public class WeeklyTrendChartView extends View {
         nodeRingPaint.setColor(primaryColor);
         nodeRingPaint.setStyle(Paint.Style.STROKE);
         nodeRingPaint.setStrokeWidth(dp(2.2f));
+
+        emptyMarkerPaint.setColor(mutedTextColor);
+        emptyMarkerPaint.setStyle(Paint.Style.STROKE);
+        emptyMarkerPaint.setStrokeWidth(dp(1.5f));
 
         crosshairPaint.setColor(primaryColor);
         crosshairPaint.setAlpha(155);
@@ -166,7 +179,10 @@ public class WeeklyTrendChartView extends View {
         double rawMin = Double.MAX_VALUE;
         double rawMax = -Double.MAX_VALUE;
         double sum = 0.0;
+        int dataCount = 0;
         for (WeekPoint p : points) {
+            if (!p.hasData) continue;
+            dataCount++;
             sum += p.displayValue;
             double lo = (useDailyRangeScale || showRangeBand)
                     ? Math.min(p.displayValue, p.minValue)
@@ -177,7 +193,8 @@ public class WeeklyTrendChartView extends View {
             rawMin = Math.min(rawMin, lo);
             rawMax = Math.max(rawMax, hi);
         }
-        double periodAvg = sum / points.size();
+        if (dataCount == 0) return;
+        double periodAvg = sum / dataCount;
 
         double[] yBounds = computeNiceAxisBounds(rawMin, rawMax);
         double yMin = yBounds[0];
@@ -213,7 +230,7 @@ public class WeeklyTrendChartView extends View {
         }
 
         // Period average dashed baseline
-        if (points.size() > 1) {
+        if (dataCount > 1) {
             float avgY = yFor(periodAvg, yMin, yMax, padTop, plotH);
             canvas.drawLine(padLeft, avgY, padLeft + plotW, avgY, baselinePaint);
             float labelY = (avgY - dp(14f) < padTop) ? avgY + dp(12f) : avgY - dp(4f);
@@ -248,19 +265,19 @@ public class WeeklyTrendChartView extends View {
             if (Math.abs(rawMin) < 1e-9) {
                 return new double[]{0.0, 3.0, 1.0};
             }
-            double pad = Math.max(1.0, Math.abs(rawMin) * 0.2);
+            double pad = Math.max(1.0, Math.abs(rawMin) * 0.15);
             rawMin = rawMin > 0 ? Math.max(0.0, rawMin - pad) : rawMin - pad;
             rawMax += pad;
         }
 
         double span = rawMax - rawMin;
         boolean anchorZero = rawMin >= 0.0 && rawMin <= rawMax * 0.4;
-        double anchorMin = anchorZero ? 0.0 : rawMin - span * 0.1;
-        double targetMax = rawMax + span * 0.1;
+        double anchorMin = anchorZero ? 0.0 : rawMin - span * 0.04;
+        double targetMax = rawMax + span * 0.04;
 
         double step = niceStep((targetMax - anchorMin) / 3.0);
         double yMin = anchorZero ? 0.0 : Math.floor(anchorMin / step) * step;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 5; attempt++) {
             if (yMin + 3.0 * step >= targetMax - 1e-9) break;
             step = nextNiceStep(step);
             yMin = anchorZero ? 0.0 : Math.floor(anchorMin / step) * step;
@@ -276,15 +293,22 @@ public class WeeklyTrendChartView extends View {
         double frac = rawStep / pow10;
         double niceFrac;
         if (frac <= 1.0) niceFrac = 1.0;
+        else if (frac <= 1.2) niceFrac = 1.2;
+        else if (frac <= 1.5) niceFrac = 1.5;
         else if (frac <= 2.0) niceFrac = 2.0;
         else if (frac <= 2.5) niceFrac = 2.5;
+        else if (frac <= 3.0) niceFrac = 3.0;
+        else if (frac <= 4.0) niceFrac = 4.0;
         else if (frac <= 5.0) niceFrac = 5.0;
+        else if (frac <= 6.0) niceFrac = 6.0;
+        else if (frac <= 7.5) niceFrac = 7.5;
+        else if (frac <= 8.0) niceFrac = 8.0;
         else niceFrac = 10.0;
         return niceFrac * pow10;
     }
 
     private static double nextNiceStep(double step) {
-        return niceStep(step * 1.15);
+        return niceStep(step * 1.05);
     }
 
     private void drawLineChart(Canvas canvas, float padLeft, float padTop, float plotW, float plotH,
@@ -295,44 +319,81 @@ public class WeeklyTrendChartView extends View {
         float[] minYs = new float[n];
         float[] maxYs = new float[n];
         for (int i = 0; i < n; i++) {
+            WeekPoint p = points.get(i);
             xs[i] = xFor(i, padLeft, plotW);
-            ys[i] = yFor(points.get(i).displayValue, yMin, yMax, padTop, plotH);
-            minYs[i] = yFor(points.get(i).minValue, yMin, yMax, padTop, plotH);
-            maxYs[i] = yFor(points.get(i).maxValue, yMin, yMax, padTop, plotH);
-        }
-
-        // Min-Max shaded range band
-        if (showRangeBand && n > 1) {
-            bandPath.reset();
-            buildMonotonePath(bandPath, xs, maxYs, false);
-            float[] revXs = new float[n];
-            float[] revMinYs = new float[n];
-            for (int i = 0; i < n; i++) {
-                revXs[i] = xs[n - 1 - i];
-                revMinYs[i] = minYs[n - 1 - i];
+            if (p.hasData) {
+                ys[i] = yFor(p.displayValue, yMin, yMax, padTop, plotH);
+                minYs[i] = yFor(p.minValue, yMin, yMax, padTop, plotH);
+                maxYs[i] = yFor(p.maxValue, yMin, yMax, padTop, plotH);
             }
-            buildMonotonePath(bandPath, revXs, revMinYs, true);
-            bandPath.close();
-            canvas.drawPath(bandPath, bandPaint);
         }
 
-        // Smooth monotone primary curve + gradient area fill
-        linePath.reset();
-        buildMonotonePath(linePath, xs, ys, false);
-        if (n > 1) {
-            areaPath.set(linePath);
-            areaPath.lineTo(xs[n - 1], padTop + plotH);
-            areaPath.lineTo(xs[0], padTop + plotH);
-            areaPath.close();
-            int startAlpha = Color.argb(65, Color.red(primaryColor),
-                    Color.green(primaryColor), Color.blue(primaryColor));
-            int endAlpha = Color.argb(4, Color.red(primaryColor),
-                    Color.green(primaryColor), Color.blue(primaryColor));
-            fillPaint.setShader(new LinearGradient(0, padTop, 0, padTop + plotH,
-                    startAlpha, endAlpha, Shader.TileMode.CLAMP));
-            canvas.drawPath(areaPath, fillPaint);
+        int startAlpha = Color.argb(65, Color.red(primaryColor),
+                Color.green(primaryColor), Color.blue(primaryColor));
+        int endAlpha = Color.argb(4, Color.red(primaryColor),
+                Color.green(primaryColor), Color.blue(primaryColor));
+        LinearGradient areaShader = new LinearGradient(0, padTop, 0, padTop + plotH,
+                startAlpha, endAlpha, Shader.TileMode.CLAMP);
+
+        int prevRunEnd = -1;
+        int i = 0;
+        while (i < n) {
+            if (!points.get(i).hasData) {
+                i++;
+                continue;
+            }
+            int runStart = i;
+            while (i + 1 < n && points.get(i + 1).hasData) {
+                i++;
+            }
+            int runEnd = i;
+            int runLen = runEnd - runStart + 1;
+
+            if (prevRunEnd >= 0) {
+                canvas.drawLine(xs[prevRunEnd], ys[prevRunEnd], xs[runStart], ys[runStart], gapLinePaint);
+            }
+
+            if (runLen > 1) {
+                float[] runXs = new float[runLen];
+                float[] runYs = new float[runLen];
+                float[] runMinYs = new float[runLen];
+                float[] runMaxYs = new float[runLen];
+                for (int k = 0; k < runLen; k++) {
+                    int idx = runStart + k;
+                    runXs[k] = xs[idx];
+                    runYs[k] = ys[idx];
+                    runMinYs[k] = minYs[idx];
+                    runMaxYs[k] = maxYs[idx];
+                }
+
+                if (showRangeBand) {
+                    bandPath.reset();
+                    buildMonotonePath(bandPath, runXs, runMaxYs, false);
+                    float[] revXs = new float[runLen];
+                    float[] revMinYs = new float[runLen];
+                    for (int k = 0; k < runLen; k++) {
+                        revXs[k] = runXs[runLen - 1 - k];
+                        revMinYs[k] = runMinYs[runLen - 1 - k];
+                    }
+                    buildMonotonePath(bandPath, revXs, revMinYs, true);
+                    bandPath.close();
+                    canvas.drawPath(bandPath, bandPaint);
+                }
+
+                linePath.reset();
+                buildMonotonePath(linePath, runXs, runYs, false);
+                areaPath.set(linePath);
+                areaPath.lineTo(runXs[runLen - 1], padTop + plotH);
+                areaPath.lineTo(runXs[0], padTop + plotH);
+                areaPath.close();
+                fillPaint.setShader(areaShader);
+                canvas.drawPath(areaPath, fillPaint);
+                canvas.drawPath(linePath, linePaint);
+            }
+
+            prevRunEnd = runEnd;
+            i++;
         }
-        canvas.drawPath(linePath, linePaint);
 
         // Crosshair on selected week
         if (selectedIndex >= 0 && selectedIndex < n) {
@@ -340,16 +401,28 @@ public class WeeklyTrendChartView extends View {
             canvas.drawLine(selX, padTop, selX, padTop + plotH, crosshairPaint);
         }
 
-        // Nodes
-        for (int i = 0; i < n; i++) {
-            boolean isSelected = (i == selectedIndex);
+        // Nodes + empty-week baseline markers
+        float emptyY = padTop + plotH - dp(4f);
+        for (int idx = 0; idx < n; idx++) {
+            boolean isSelected = (idx == selectedIndex);
+            if (!points.get(idx).hasData) {
+                if (isSelected) {
+                    canvas.drawCircle(xs[idx], emptyY, dp(8f), nodeHaloPaint);
+                }
+                float r = isSelected ? dp(4.2f) : (n > 16 ? dp(2.2f) : dp(3.0f));
+                nodeFillPaint.setColor(surfaceColor);
+                emptyMarkerPaint.setAlpha(isSelected ? 230 : 145);
+                canvas.drawCircle(xs[idx], emptyY, r, nodeFillPaint);
+                canvas.drawCircle(xs[idx], emptyY, r, emptyMarkerPaint);
+                continue;
+            }
             if (isSelected) {
-                canvas.drawCircle(xs[i], ys[i], dp(9f), nodeHaloPaint);
+                canvas.drawCircle(xs[idx], ys[idx], dp(9f), nodeHaloPaint);
             }
             float r = isSelected ? dp(5f) : (n > 16 ? dp(2.2f) : dp(3.2f));
             nodeFillPaint.setColor(isSelected ? primaryColor : surfaceColor);
-            canvas.drawCircle(xs[i], ys[i], r, nodeFillPaint);
-            canvas.drawCircle(xs[i], ys[i], r, nodeRingPaint);
+            canvas.drawCircle(xs[idx], ys[idx], r, nodeFillPaint);
+            canvas.drawCircle(xs[idx], ys[idx], r, nodeRingPaint);
         }
     }
 
@@ -362,10 +435,18 @@ public class WeeklyTrendChartView extends View {
         float bottom = padTop + plotH;
 
         for (int i = 0; i < n; i++) {
+            WeekPoint p = points.get(i);
             float cx = xFor(i, padLeft, plotW);
-            float top = Math.min(bottom - dp(3f),
-                    yFor(points.get(i).displayValue, yMin, yMax, padTop, plotH));
             boolean isSelected = (i == selectedIndex);
+            if (!p.hasData) {
+                barPaint.setColor(mutedTextColor);
+                barPaint.setAlpha(isSelected ? 175 : 60);
+                barRect.set(cx - barW / 2f, bottom - dp(3f), cx + barW / 2f, bottom);
+                canvas.drawRoundRect(barRect, dp(1.5f), dp(1.5f), barPaint);
+                continue;
+            }
+            float top = Math.min(bottom - dp(3f),
+                    yFor(p.displayValue, yMin, yMax, padTop, plotH));
             barPaint.setColor(primaryColor);
             barPaint.setAlpha(isSelected ? 242 : 88);
             barRect.set(cx - barW / 2f, top, cx + barW / 2f, bottom);

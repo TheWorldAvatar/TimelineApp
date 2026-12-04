@@ -288,8 +288,8 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="exp_overview_body">Open the side menu, from the map screen or any other screen listed in it, and choose Calculated Exposures to see which days have results.</string>
     <string name="exp_overview_b1">• Use the arrows to change month and the All / Calculated / Missing tabs to filter days.</string>
     <string name="exp_overview_b2">• Tap a Missing day to calculate it. A day with no recorded path has nothing to calculate.</string>
-    <string name="exp_compare_title">Compare Trips</string>
-    <string name="exp_compare_body">Open the side menu and choose Compare Trips to see days side by side.</string>
+    <string name="exp_compare_title">Compare Days</string>
+    <string name="exp_compare_body">Open the side menu and choose Compare Days to see days side by side.</string>
     <string name="exp_compare_b1">• Select 2 to 4 dates, from any month. Date A is the baseline the others are compared with.</string>
     <string name="exp_compare_b2">• Pick a dataset and buffer distance, or scroll to the matrix to see every calculated value together.</string>
     <string name="exp_trends_title">Weekly Exposure Trends</string>

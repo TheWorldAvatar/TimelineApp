@@ -61,7 +61,7 @@ public class WeeklyTrendsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentWeeklyTrendsBinding.inflate(inflater, container, false);
-        viewModel = new ViewModelProvider(this).get(WeeklyTrendsViewModel.class);
+        viewModel = new ViewModelProvider(requireActivity()).get(WeeklyTrendsViewModel.class);
         return binding.getRoot();
     }
 
@@ -90,6 +90,18 @@ public class WeeklyTrendsFragment extends Fragment {
         binding.btnRefreshTrends.setOnClickListener(v -> viewModel.refresh());
         binding.cardMetricBufferTrigger.setOnClickListener(v -> showMetricBufferBottomSheet());
 
+        TimeWindow currentWindow = viewModel.timeWindow.getValue();
+        if (currentWindow == TimeWindow.THREE_MONTHS) binding.windowToggleGroup.check(R.id.btn_window_3m);
+        else if (currentWindow == TimeWindow.SIX_MONTHS) binding.windowToggleGroup.check(R.id.btn_window_6m);
+        else if (currentWindow == TimeWindow.ONE_YEAR) binding.windowToggleGroup.check(R.id.btn_window_1y);
+        else binding.windowToggleGroup.check(R.id.btn_window_1m);
+
+        AggregationMode currentAgg = viewModel.aggregation.getValue();
+        if (currentAgg == AggregationMode.TOTAL) binding.aggToggleGroup.check(R.id.btn_agg_total);
+        else if (currentAgg == AggregationMode.MIN) binding.aggToggleGroup.check(R.id.btn_agg_min);
+        else if (currentAgg == AggregationMode.MAX) binding.aggToggleGroup.check(R.id.btn_agg_max);
+        else binding.aggToggleGroup.check(R.id.btn_agg_mean);
+        
         binding.windowToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
             if (checkedId == R.id.btn_window_3m) viewModel.setTimeWindow(TimeWindow.THREE_MONTHS);
@@ -270,7 +282,14 @@ public class WeeklyTrendsFragment extends Fragment {
                 }
             }
         }
-        selectedWeekIdx = preservedIdx >= 0 ? preservedIdx : (currentPoints.size() - 1);
+        int defaultIdx = currentPoints.size() - 1;
+        for (int i = currentPoints.size() - 1; i >= 0; i--) {
+            if (currentPoints.get(i).hasData) {
+                defaultIdx = i;
+                break;
+            }
+        }
+        selectedWeekIdx = preservedIdx >= 0 ? preservedIdx : defaultIdx;
         expandedDayDate = null;
         pushChartState();
         renderPeriodSummaryStrip(currentPoints);
@@ -308,15 +327,20 @@ public class WeeklyTrendsFragment extends Fragment {
 
     private void renderPeriodSummaryStrip(List<WeekPoint> points) {
         double sum = 0.0;
-        WeekPoint minPt = points.get(0);
-        WeekPoint maxPt = points.get(0);
+        int dataCount = 0;
+        WeekPoint minPt = null;
+        WeekPoint maxPt = null;
         for (WeekPoint p : points) {
+            if (!p.hasData) continue;
             sum += p.displayValue;
-            if (p.displayValue < minPt.displayValue) minPt = p;
-            if (p.displayValue > maxPt.displayValue) maxPt = p;
+            dataCount++;
+            if (minPt == null || p.displayValue < minPt.displayValue) minPt = p;
+            if (maxPt == null || p.displayValue > maxPt.displayValue) maxPt = p;
         }
-        double avg = sum / points.size();
-        String unitSuffix = points.get(0).unit.isEmpty() ? "" : " " + points.get(0).unit;
+        if (dataCount == 0 || minPt == null || maxPt == null) return;
+
+        double avg = sum / dataCount;
+        String unitSuffix = maxPt.unit.isEmpty() ? "" : " " + maxPt.unit;
         TimeWindow window = viewModel.timeWindow.getValue();
         String windowLabel = window != null ? window.label : "1M";
 
@@ -335,16 +359,24 @@ public class WeeklyTrendsFragment extends Fragment {
                 + sunday.format(fullFmt) + ", " + sunday.getYear();
 
         binding.tvSelectedWeekHeader.setText(fullRange);
-        binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
-                "%s · %d/7 days calculated · %d trips",
-                point.weekKey, point.calculatedDays, point.totalTrips));
-        binding.tvSelectedWeekValue.setText(formatNumber(point.displayValue));
-        binding.tvSelectedWeekUnit.setText(point.unit);
-        binding.tvSelectedWeekUnit.setVisibility(point.unit.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!point.hasData) {
+            binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
+                    "%s · No calculated exposures", point.weekKey));
+            binding.tvSelectedWeekValue.setText("–");
+            binding.tvSelectedWeekUnit.setVisibility(View.GONE);
+            binding.tvSelectedWeekRange.setText("No exposure data this week");
+        } else {
+            binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
+                    "%s · %d/7 days calculated · %d trips",
+                    point.weekKey, point.calculatedDays, point.totalTrips));
+            binding.tvSelectedWeekValue.setText(formatNumber(point.displayValue));
+            binding.tvSelectedWeekUnit.setText(point.unit);
+            binding.tvSelectedWeekUnit.setVisibility(point.unit.isEmpty() ? View.GONE : View.VISIBLE);
 
-        String unitSuffix = point.unit.isEmpty() ? "" : " " + point.unit;
-        binding.tvSelectedWeekRange.setText(String.format(Locale.getDefault(),
-                "%s–%s%s range", formatNumber(point.minValue), formatNumber(point.maxValue), unitSuffix));
+            String unitSuffix = point.unit.isEmpty() ? "" : " " + point.unit;
+            binding.tvSelectedWeekRange.setText(String.format(Locale.getDefault(),
+                    "Weekly range: %s – %s%s", formatNumber(point.minValue), formatNumber(point.maxValue), unitSuffix));
+        }
 
         renderDeltaText(index, point);
 
@@ -366,26 +398,48 @@ public class WeeklyTrendsFragment extends Fragment {
         int warnColor = MaterialColors.getColor(
                 requireView(), com.google.android.material.R.attr.colorError, 0xFFB45309);
 
-        if (index <= 0 || index - 1 >= currentPoints.size()) {
-            binding.tvSelectedWeekDelta.setText("First week in window");
+        if (!point.hasData) {
+            binding.tvSelectedWeekDelta.setText("No data this week");
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
-        double prevVal = currentPoints.get(index - 1).displayValue;
+
+        int prevIdx = -1;
+        for (int i = index - 1; i >= 0; i--) {
+            if (currentPoints.get(i).hasData) {
+                prevIdx = i;
+                break;
+            }
+        }
+        if (prevIdx < 0) {
+            binding.tvSelectedWeekDelta.setText(
+                    index == 0 ? "First week in window" : "No prior data in window");
+            binding.tvSelectedWeekDelta.setTextColor(mutedColor);
+            return;
+        }
+
+        WeekPoint prevPoint = currentPoints.get(prevIdx);
+        int skippedWeeks = (index - prevIdx) - 1;
+        String priorRef = skippedWeeks > 0
+                ? String.format(Locale.getDefault(), "vs %s (%d %s skipped)",
+                prevPoint.weekLabel, skippedWeeks, skippedWeeks == 1 ? "wk" : "wks")
+                : "vs prior wk";
+
+        double prevVal = prevPoint.displayValue;
         if (Math.abs(prevVal) < 1e-6) {
-            binding.tvSelectedWeekDelta.setText("– vs prior wk");
+            binding.tvSelectedWeekDelta.setText("– " + priorRef);
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
         double pct = ((point.displayValue - prevVal) / Math.abs(prevVal)) * 100.0;
         if (Math.abs(pct) <= 0.5) {
-            binding.tvSelectedWeekDelta.setText("Unchanged vs prior wk");
+            binding.tvSelectedWeekDelta.setText("Unchanged " + priorRef);
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
         String arrow = pct > 0 ? "↑ +" : "↓ ";
         binding.tvSelectedWeekDelta.setText(
-                String.format(Locale.getDefault(), "%s%.1f%% vs prior wk", arrow, pct));
+                String.format(Locale.getDefault(), "%s%.1f%% %s", arrow, pct, priorRef));
 
         String ds = viewModel.selectedDataset.getValue();
         boolean lowerIsBetter = isLowerBetterDataset(ds);

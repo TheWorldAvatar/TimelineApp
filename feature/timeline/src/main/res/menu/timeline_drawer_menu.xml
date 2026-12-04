@@ -12,11 +12,11 @@
         <item
             android:id="@+id/nav_compare_trips"
             android:icon="@drawable/ic_compare_arrows_24"
-            android:title="Compare Trips" />
+            android:title="Compare Days" />
         <item
             android:id="@+id/nav_weekly_trends"
             android:icon="@drawable/ic_trending_up_24"
-            android:title="Weekly Exposure Trends"
+            android:title="Weekly Trends"
             android:visible="true" />
     </group>
 </menu>
