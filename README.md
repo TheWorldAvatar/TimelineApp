@@ -134,7 +134,7 @@ Paths are relative to `host_with_port` and are defined in `network_config.xml`.
 | Active trip jobs | `trip-agent/jobs/active` |
 | Trigger exposure calculation | `exposure-calculation-agent/calculate_exposure_for_timeline` |
 | Active exposure jobs | `exposure-calculation-agent/jobs/active` |
-| Exposure feature info and datasets | `exposure-feature-info-agent/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
+| Exposure feature info and datasets | `exposure-feature-info-agent/sql/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
 
 ## Design document
 
@@ -378,4 +378,3 @@ The repository is released under the licence in [LICENSE.txt](LICENSE.txt).
 
 - **Mapbox Maps SDK and hosted map styles are proprietary.** They require Mapbox tokens (see [Mapbox](#mapbox)) and are subject to Mapbox's terms and usage billing. The app uses Mapbox's hosted light and dark styles.
 - The other libraries (AndroidX, Material Components, Hilt/Dagger, Room, WorkManager, OkHttp, Volley, AppAuth, CircleIndicator) are open source under the Apache 2.0 licence.
-

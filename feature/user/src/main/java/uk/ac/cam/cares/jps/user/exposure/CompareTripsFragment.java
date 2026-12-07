@@ -114,7 +114,7 @@ public class CompareTripsFragment extends Fragment {
         List<ComparableTrip> ready = new ArrayList<>();
         if (selected == null) return ready;
         for (ComparableTrip t : selected) {
-            if (!t.isLoadingMetrics && !t.metrics.isEmpty()) {
+            if (t.hasMetrics()) {  // stale metrics stay visible while refreshing
                 ready.add(t);
             }
         }
@@ -265,7 +265,10 @@ public class CompareTripsFragment extends Fragment {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             subLp.topMargin = dp(2);
             subTv.setLayoutParams(subLp);
-            if (trip.isLoadingMetrics) {
+            if (trip.isLoadingMetrics && trip.hasMetrics()) {
+                subTv.setText("Updating…");
+                subTv.setTextColor(primary);
+            } else if (trip.isLoadingMetrics) {
                 int current = Math.min(trip.sessionsLoaded + 1, Math.max(1, trip.sessionsTotal));
                 int total = Math.max(1, trip.sessionsTotal);
                 subTv.setText(String.format(Locale.getDefault(),
