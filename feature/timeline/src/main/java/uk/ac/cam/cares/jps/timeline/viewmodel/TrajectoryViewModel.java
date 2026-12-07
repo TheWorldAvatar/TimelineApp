@@ -6,24 +6,23 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import org.apache.log4j.Logger;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-
-import org.apache.log4j.Logger;
-
 import java.util.List;
 import java.util.Objects;
 
 import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import uk.ac.cam.cares.jps.data.TrajectoryRepository;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
-import uk.ac.cam.cares.jps.data.TrajectoryRepository;
 
 @HiltViewModel
 public class TrajectoryViewModel extends ViewModel implements SegmentClickInterface {

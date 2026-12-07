@@ -1,13 +1,17 @@
 # Timeline App
 - [Timeline App](#timeline-app)
+  - [Features](#features)
   - [Development Setup](#development-setup)
+    - [Prerequisites](#prerequisites)
     - [Stack](#stack)
     - [App](#app)
+      - [Local configuration files](#local-configuration-files)
       - [Login](#login)
       - [Network Endpoint](#network-endpoint)
       - [Mapbox](#mapbox)
       - [Sensor logging config](#sensor-logging-config)
       - [Resource files](#resource-files)
+    - [Backend endpoints used by the app](#backend-endpoints-used-by-the-app)
   - [Design document](#design-document)
     - [App and backend services interactions](#app-and-backend-services-interactions)
     - [App Architecture](#app-architecture)
@@ -16,15 +20,32 @@
       - [core](#core)
       - [core-ui](#core-ui)
     - [Trajectory visualisation sequence diagram](#trajectory-visualisation-sequence-diagram)
+    - [Trips and exposure calculation](#trips-and-exposure-calculation)
     - [Sensor data collection related design document](#sensor-data-collection-related-design-document)
+  - [Third-party components and licensing](#third-party-components-and-licensing)
 
 
-This is an app for recoding sensor data and visualise user trajectories.
-- User login
-- Visualise trajectories
-- Record sensor data, including location, acceleration, light ambient and noise level etc.
+This is an Android app for recording sensor data, visualising user trajectories and calculating the environmental exposure along them.
+
+## Features
+- User login (Keycloak, OpenID Connect)
+- Record sensor data, including location, acceleration, ambient light, noise level etc., with optional auto-start recording
+- Visualise daily trajectories on a map, split into dwells and trips and coloured by type or activity
+- Calculate exposures along a day's trajectory against datasets such as Hawker Centre, Sports Facility, Dengue Clusters (400 m buffer) and NDVI (100 m buffer)
+- Show up to 3 exposure datasets as layers on the map
+- Calculated Exposures: month overview of which days have results, with the option to calculate missing days
+- Compare Trips: compare 2 to 4 days side by side against a baseline
+- Weekly Exposure Trends: charts of an exposure metric over 1M, 6M or 1Y
+- In-app Help & Guide, FAQ and replayable app tour
+
+> Deleting history from within the app (Auto-delete and Delete All History Data in Timeline Settings) is not implemented yet.
 
 ## Development Setup
+### Prerequisites
+- Android Studio with JDK 17
+- Android SDK 34 (`compileSdk` and `targetSdk` are 34, `minSdk` is 26)
+- A running stack (see below), a Mapbox public access token and a Mapbox downloads token
+
 ### Stack
 This app serves as a frontend application and should be connected to a running stack for the complete functionalities.
 The stack should include the following services:
@@ -32,13 +53,28 @@ The stack should include the following services:
 - AccessAgent
 - UserAgent
 - TrajectoryQueryAgent
+- TripAgent
+- ExposureCalculationAgent
+- ExposureFeatureInfoAgent
+- Geoserver and GeoServerJwtProxy
 - Keycloak
 
 Please refer to [timeline-stack](https://github.com/cambridge-cares/TheWorldAvatar/tree/main/Deploy/stacks/timeline) for more information about development and production setup.
 
 ### App
+#### Local configuration files
+Three configuration files are git-ignored so that credentials and addresses are never committed. Copy each template from the `config_templates` folder of its module to the location below, then edit it.
+
+| Template | Copy to | What to set |
+|---|---|---|
+| [core/login/src/main/config_templates/auth_config.json](core/login/src/main/config_templates/auth_config.json) | `core/login/src/main/res/raw/auth_config.json` | Keycloak client and `discovery_uri` |
+| [core/utils/src/main/config_templates/network_config.xml](core/utils/src/main/config_templates/network_config.xml) | `core/utils/src/main/res/values/network_config.xml` | `host_with_port` and the agent endpoint paths |
+| [core/utils/src/main/config_templates/developer_config.xml](core/utils/src/main/config_templates/developer_config.xml) | `core/utils/src/main/res/values/developer_config.xml` | `mapbox_access_token` |
+
+The templates contain an example internal address (`10.0.94.242`). Replace it with your own stack address.
+
 #### Login
-Please add in the client configuration and auth service information in [auth_config.json](https://github.com/cambridge-cares/TheWorldAvatar/blob/main/Apps/TimelineApp/core/login/src/main/res/raw/auth_config.json) in the core/login module
+Add the client configuration and auth service information to `auth_config.json` (copied as described above) in the core/login module.
 
 `authorization_endpoint_uri`, `token_endpoint_uri`, `registration_endpoint_uri` and `user_info_endpoint_uri` can be left blank and the app will retrieve these uri with the `discovery_uri` provided.
 
@@ -56,23 +92,23 @@ It is recommended to use Keycloak version 25.0.6 and include the user ID in the 
 - To debug the access token you can print it to console and use jwt.io to check if the gisub claim contains the user ID instead of the default user identifier. 
 
 #### Network Endpoint
-Please add the stack address to `host_with_port` in [network_config.xml](https://github.com/cambridge-cares/TheWorldAvatar/blob/main/Apps/TimelineApp/core/utils/src/main/res/values/network_config.xml) in core/utils nodule.
+Set the stack address in `host_with_port` in `network_config.xml` (copied as described above) in the core/utils module. The same file lists the agent endpoint paths, see [Backend endpoints used by the app](#backend-endpoints-used-by-the-app).
 > Example of `host_with_port` http://localhost:3838
 
 #### Mapbox
-Please configure your development machine as described in [here](https://docs.mapbox.com/android/maps/guides/install/#configure-credentials).
+Two Mapbox tokens are needed:
+- **Public access token**: add it as `mapbox_access_token` in `developer_config.xml`. It is used by the app at runtime.
+- **Secret downloads token** (scope `DOWNLOADS:READ`): add `MAPBOX_DOWNLOADS_TOKEN=<token>` to `local.properties` in the project root (git-ignored). [settings.gradle](settings.gradle) uses it to download the Mapbox SDK, and the build will fail to resolve the SDK without it.
 
-Add the Mapbox public key to [developer_config.xml](https://github.com/cambridge-cares/TheWorldAvatar/blob/main/Apps/TimelineApp/core/utils/src/main/res/values/developer_config.xml).
-
-> From the latest Mapbox SDK doc, private key is no longer needed.
+See the Mapbox [credential setup guide](https://docs.mapbox.com/android/maps/guides/install/#configure-credentials) for how to create them.
 
 #### Sensor logging config
 The physical sensor pulling frequency is configured in [sensor_config.json](./core/sensor/src/main/assets/sensor_config.json). The available values can be found from [Android sensor overview](https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview#sensors-monitor).
 
-The frequency of flushing data to local source and uploading data to remote server are configured in [sensor_settings_config.json](./core/sensor/src/main/assets/sensor_settings_config.json).
+The frequency of flushing data to the local source and uploading data to the remote server is configured in [sensor_settings_config.json](./core/sensor/src/main/assets/sensor_settings_config.json).
 
 #### Resource files
-Due to Github repo size limitation and version control principle, some of the binary resource files are not uploaded to Github. Please find them from [dropbox](https://www.dropbox.com/scl/fo/930lk4k3lvkav6hqts4y8/ADA97XfhCI-xaa7NUQOk4s4?rlkey=lsqhp3bbzl98r3pee8f0fd1ry&st=7cxbcfin&dl=0) and place the files to your project.
+Due to GitHub repo size limitation and version control principle, some of the binary resource files may not be uploaded to GitHub. If the build reports missing drawables, find them from [dropbox](https://www.dropbox.com/scl/fo/930lk4k3lvkav6hqts4y8/ADA97XfhCI-xaa7NUQOk4s4?rlkey=lsqhp3bbzl98r3pee8f0fd1ry&st=7cxbcfin&dl=0) and place the files to your project.
 
 ```
 feature
@@ -82,6 +118,23 @@ feature
          |_ res
             |_ drawable
 ```
+
+### Backend endpoints used by the app
+Paths are relative to `host_with_port` and are defined in `network_config.xml`.
+
+| Purpose | Path |
+|---|---|
+| Upload sensor data | `sensorloggermobileappagent/update_for_timeline` |
+| Register phone to user | `user-agent/registerPhone` |
+| Create trajectory layer | `trajectoryqueryagent/createLayer` |
+| Dates that have data | `trajectoryqueryagent/getDatesWithData` |
+| Trajectory GeoJSON (WFS) | `geoserver-jwt-proxy/geoserver/twa/wfs` |
+| Raster layers such as NDVI (WMS) | `geoserver-jwt-proxy/geoserver/twa/wms` |
+| Process trajectory into trips | `trip-agent/process_trajectory_for_timeline`, `trip-agent/process_trajectory` |
+| Active trip jobs | `trip-agent/jobs/active` |
+| Trigger exposure calculation | `exposure-calculation-agent/calculate_exposure_for_timeline` |
+| Active exposure jobs | `exposure-calculation-agent/jobs/active` |
+| Exposure feature info and datasets | `exposure-feature-info-agent/sql/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
 
 ## Design document
 
@@ -99,6 +152,9 @@ flowchart LR
         Keycloak[Keycloak]
         SensorLoggerAgent[SensorLoggerAgent]
         TrajectoryAgent[TrajectoryAgent]
+        TripAgent[TripAgent]
+        ExposureCalcAgent[ExposureCalculationAgent]
+        ExposureInfoAgent[ExposureFeatureInfoAgent]
     end
 
     TimelineApp[TimelineApp]
@@ -120,6 +176,10 @@ flowchart LR
   Geoserver-jwt-proxy -->|"Get GeoJson layer for visualisation<br>with verified login info"| Geoserver
   TimelineApp -->|Get trajectory geojson for visualisation| Geoserver-jwt-proxy
 
+  TimelineApp -->|process trajectory into trips| TripAgent
+  TimelineApp -->|trigger exposure calculation| ExposureCalcAgent
+  TimelineApp -->|get exposure feature info and datasets| ExposureInfoAgent
+
   TimelineApp -->|Get user ID to phone ID mapping| UserAgent
   TimelineApp -->|Login related| Keycloak
 
@@ -132,10 +192,12 @@ flowchart LR
     classDef trajectory fill:#ffd9b3,stroke:#cc6600,stroke-width:1px;
     classDef user fill:#ffcccc,stroke:#cc0000,stroke-width:1px;
     classDef sensor fill:#b8d7ff,stroke:#0055bd,stroke-width:1px;
+    classDef exposure fill:#e6ccff,stroke:#7a3db8,stroke-width:1px;
     classDef app fill:#aeebbc,stroke:#317d01,stroke-width:1px;
 
     class SensorLoggerAgent sensor;
     class TrajectoryAgent,Geoserver-jwt-proxy trajectory;
+    class TripAgent,ExposureCalcAgent,ExposureInfoAgent exposure;
     class UserAgent,Keycloak user;
     class TimelineApp,PhoneLocalStorage app;
 ```
@@ -144,6 +206,7 @@ This diagram shows the interactions between the TimelineApp, remote services and
 - Orange boxes: trajectory visualisation
 - Red boxes: user and login related services
 - Blue boxes: sensor data recording
+- Purple boxes: trips and exposure calculation
 
 Relevant agents
 - [SensorLoggerMobileAppAgent](https://github.com/cambridge-cares/TheWorldAvatar/tree/main/Agents/SensorLoggerMobileAppAgent) 
@@ -152,7 +215,9 @@ Relevant agents
   - Add timeseries triples to blazegraph
 - [GeoServerJwtProxy](https://github.com/cambridge-cares/TheWorldAvatar/tree/main/Agents/utils/GeoServerJwtProxy)
   - Check Bearer token validity. 
-  - Extract the user ID to form the Usert IRI and forward the request to Georserver to make sure the user is retrieving his/her own trajectories
+  - Extract the user ID to form the User IRI and forward the request to Geoserver to make sure the user is retrieving his/her own trajectories
+- TripAgent, ExposureCalculationAgent and ExposureFeatureInfoAgent
+  - Detect trips from the trajectory, calculate exposures against datasets and provide dataset and feature information for the app. See the [TheWorldAvatar repository](https://github.com/TheWorldAvatar/TheWorldAvatar) for each agent's README.
 - [UserAgent](https://github.com/cambridge-cares/TheWorldAvatar/tree/main/Agents/UserAgent)
   - Add mapping of user ID to app ID to Postgres
 - [TrajectoryQueryAgent](https://github.com/cambridge-cares/TheWorldAvatar/tree/main/Agents/TrajectoryQueryAgent)
@@ -230,16 +295,17 @@ flowchart TD
 
 The diagram shows the dependencies between modules.
 #### app
-All other module should **never** depend on the app module to avoid cyclic dependnecy.
+All other module should **never** depend on the app module to avoid cyclic dependency.
 - app: highest level container of the app. It contains Application and Activity level settings and hosts navigation graph of the app.
   
 #### feature
-Modules under feature are in UI layer. They **should not** have dependency on each other and can only depends on core modeules.
+Modules under feature are in UI layer. They **should not** have dependency on each other and can only depends on core modules.
 - feature-user: contains all fragments, viewmodels and resources files for all user related functions, such as 
   - landing page
   - user setting page
-  - sensor setting page and 
-  - help documents
+  - sensor setting page
+  - exposure calculation settings, calculated exposures overview, trip comparison and weekly trends
+  - help documents (Help & Guide, FAQ)
 - feature-timeline: contains all fragments, viewmodels and resources for map and trajectory visualisation functions.
 
 #### core
@@ -255,12 +321,12 @@ Modules in core are mainly in data layer or designed to be shared by other modul
   - ui: viewmodel for recording state
   - data: repository files  
 - core-login: contains login related code, such as authentication state management and sending request to auth server for login and logout.
-  - Contain its own network source and reporsitory
+  - Contain its own network source and repository
   - Take reference from [AppAuth](https://github.com/openid/AppAuth-Android)
 - core-network: Timeline app specific network sources
 - core-data: Timeline app specific repositories
 - core-model: consist of shared data models
-- core-utils: contains shared settings and util functions, such as network setting and mapbox setting.
+- core-utils: contains shared settings and util functions, such as network setting and Mapbox setting.
 
 #### core-ui
 - core-ui-base: contains all static UI files, such as themes, colors, values, drawables and static UI component.
@@ -277,7 +343,7 @@ sequenceDiagram
     participant Postgres
     participant GeoServerJwtProxy
 
-    %% --- Create geoserver layers with TrajecotryQueryAgent ---
+    %% --- Create geoserver layers with TrajectoryQueryAgent ---
     
     rect rgba(161, 255, 206,0.2)
     App->>TrajectoryQueryAgent: /createLayer
@@ -292,14 +358,23 @@ sequenceDiagram
     GeoServerJwtProxy->>GeoServerJwtProxy: verify the validity of the Bearer token
     GeoServerJwtProxy->>GeoServerJwtProxy: extract the user id info from the Bearer token<br/> and form the user IRI with the id
     GeoServerJwtProxy->>Geoserver: forward the visualisation request with user IRI
-    Geoserver->>Postgres: featch data to form geojson data using SQL view <br/>(Geoserver internally handles this)
+    Geoserver->>Postgres: fetch data to form geojson data using SQL view <br/>(Geoserver internally handles this)
     Geoserver->>GeoServerJwtProxy: geojson data for the requested trajectory
     GeoServerJwtProxy->>App: forward the Geoserver response back
     end
 ```
-The above diagram illustrates the interactions between the app and remote services when the app visualises trajetory. 
-- Blue box: call TrajectoryQueryAgent to create SQL view layers in Geoserver and add ontop mapping to Ontop. *Notice*: This block is called each time the app visualises trajectory. Repeatedlly calling the `/createLayer` endpoint won't cause multiple layers generation. 
-- Pink box: the acutal visualisation call is sent to GeoserverJwtProxy and Geoserver.
+The above diagram illustrates the interactions between the app and remote services when the app visualises trajectory. 
+- Blue box: call TrajectoryQueryAgent to create SQL view layers in Geoserver and add ontop mapping to Ontop. *Notice*: This block is called each time the app visualises trajectory. Repeatedly calling the `/createLayer` endpoint won't cause multiple layers generation. 
+- Pink box: the actual visualisation call is sent to GeoserverJwtProxy and Geoserver.
 
 ### Sensor data collection related design document
 Please refer to the [sensor module](core/sensor/README.md) for more details. 
+
+### Trips and exposure calculation
+Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. Which calculations run, and which datasets are drawn on the map, is chosen in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). Each calculation is a dataset plus a buffer distance, the radius around the path that counts as "near".
+
+## Third-party components and licensing
+The repository is released under the licence in [LICENSE.txt](LICENSE.txt).
+
+- **Mapbox Maps SDK and hosted map styles are proprietary.** They require Mapbox tokens (see [Mapbox](#mapbox)) and are subject to Mapbox's terms and usage billing. The app uses Mapbox's hosted light and dark styles.
+- The other libraries (AndroidX, Material Components, Hilt/Dagger, Room, WorkManager, OkHttp, Volley, AppAuth, CircleIndicator) are open source under the Apache 2.0 licence.

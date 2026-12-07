@@ -1,6 +1,14 @@
 package uk.ac.cam.cares.jps.user.exposure;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +32,7 @@ import com.google.android.material.color.MaterialColors;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -45,14 +54,33 @@ import uk.ac.cam.cares.jps.user.exposure.WeeklyTrendsViewModel.WeekPoint;
 @AndroidEntryPoint
 public class WeeklyTrendsFragment extends Fragment {
 
+    private static final String PREFS_UI_STATE = "weekly_trends_ui_state";
+    private static final String KEY_DATASET = "selected_dataset";
+    private static final String KEY_CALC_TYPE = "selected_calc_type";
+    private static final String KEY_BUFFER = "selected_buffer";
+    private static final String KEY_WINDOW = "time_window";
+    private static final String KEY_AGG = "aggregation";
+    private static final String KEY_BAR_MODE = "bar_mode";
+    private static final String KEY_WEEK_KEY = "selected_week_key";
+    private static final String KEY_EXPANDED_DAY = "expanded_day_date";
+
     private FragmentWeeklyTrendsBinding binding;
     private WeeklyTrendsViewModel viewModel;
-
+    private SharedPreferences uiPrefs;
     private List<WeekPoint> currentPoints = Collections.emptyList();
     private int selectedWeekIdx = -1;
     private boolean barMode = false;
     @Nullable
     private LocalDate expandedDayDate = null;
+    @Nullable
+    private String pendingDataset;
+    @Nullable
+    private String pendingCalcType;
+    @Nullable
+    private String pendingBuffer;
+    @Nullable
+    private String pendingWeekKey;
+    private boolean pendingRestoreScheduled = false;
     @Nullable
     private BottomSheetTrendsConfigBinding activeSheetBinding;
 
@@ -61,13 +89,49 @@ public class WeeklyTrendsFragment extends Fragment {
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container,
                              @Nullable Bundle savedInstanceState) {
         binding = FragmentWeeklyTrendsBinding.inflate(inflater, container, false);
-        viewModel = new ViewModelProvider(this).get(WeeklyTrendsViewModel.class);
+        viewModel = new ViewModelProvider(requireActivity()).get(WeeklyTrendsViewModel.class);
         return binding.getRoot();
     }
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+
+        uiPrefs = requireContext().getSharedPreferences(PREFS_UI_STATE, Context.MODE_PRIVATE);
+        barMode = uiPrefs.getBoolean(KEY_BAR_MODE, false);
+        pendingDataset = uiPrefs.getString(KEY_DATASET, null);
+        pendingCalcType = uiPrefs.getString(KEY_CALC_TYPE, null);
+        pendingBuffer = uiPrefs.getString(KEY_BUFFER, null);
+        pendingWeekKey = uiPrefs.getString(KEY_WEEK_KEY, null);
+        expandedDayDate = null;
+        String savedExpandedDay = uiPrefs.getString(KEY_EXPANDED_DAY, null);
+        if (savedExpandedDay != null) {
+            try {
+                expandedDayDate = LocalDate.parse(savedExpandedDay);
+            } catch (Exception ignored) {
+                uiPrefs.edit().remove(KEY_EXPANDED_DAY).apply();
+            }
+        }
+        pendingRestoreScheduled = false;
+
+        List<String> existingDatasets = viewModel.datasets.getValue();
+        if ((existingDatasets == null || existingDatasets.isEmpty())
+                && viewModel.selectedDataset.getValue() == null) {
+            String savedWindow = uiPrefs.getString(KEY_WINDOW, null);
+            if (savedWindow != null) {
+                try {
+                    viewModel.setTimeWindow(TimeWindow.valueOf(savedWindow));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            String savedAgg = uiPrefs.getString(KEY_AGG, null);
+            if (savedAgg != null) {
+                try {
+                    viewModel.setAggregation(AggregationMode.valueOf(savedAgg));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
 
         final int initL = binding.getRoot().getPaddingLeft();
         final int initT = binding.getRoot().getPaddingTop();
@@ -90,25 +154,46 @@ public class WeeklyTrendsFragment extends Fragment {
         binding.btnRefreshTrends.setOnClickListener(v -> viewModel.refresh());
         binding.cardMetricBufferTrigger.setOnClickListener(v -> showMetricBufferBottomSheet());
 
+        TimeWindow currentWindow = viewModel.timeWindow.getValue();
+        if (currentWindow == TimeWindow.THREE_MONTHS) binding.windowToggleGroup.check(R.id.btn_window_3m);
+        else if (currentWindow == TimeWindow.SIX_MONTHS) binding.windowToggleGroup.check(R.id.btn_window_6m);
+        else if (currentWindow == TimeWindow.ONE_YEAR) binding.windowToggleGroup.check(R.id.btn_window_1y);
+        else binding.windowToggleGroup.check(R.id.btn_window_1m);
+
+        AggregationMode currentAgg = viewModel.aggregation.getValue();
+        if (currentAgg == AggregationMode.TOTAL) binding.aggToggleGroup.check(R.id.btn_agg_total);
+        else if (currentAgg == AggregationMode.MIN) binding.aggToggleGroup.check(R.id.btn_agg_min);
+        else if (currentAgg == AggregationMode.MAX) binding.aggToggleGroup.check(R.id.btn_agg_max);
+        else binding.aggToggleGroup.check(R.id.btn_agg_mean);
+
+        binding.chartStyleGroup.check(barMode ? R.id.btn_style_bar : R.id.btn_style_line);
+
         binding.windowToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
-            if (checkedId == R.id.btn_window_3m) viewModel.setTimeWindow(TimeWindow.THREE_MONTHS);
-            else if (checkedId == R.id.btn_window_6m) viewModel.setTimeWindow(TimeWindow.SIX_MONTHS);
-            else if (checkedId == R.id.btn_window_1y) viewModel.setTimeWindow(TimeWindow.ONE_YEAR);
-            else viewModel.setTimeWindow(TimeWindow.ONE_MONTH);
+            TimeWindow chosen;
+            if (checkedId == R.id.btn_window_3m) chosen = TimeWindow.THREE_MONTHS;
+            else if (checkedId == R.id.btn_window_6m) chosen = TimeWindow.SIX_MONTHS;
+            else if (checkedId == R.id.btn_window_1y) chosen = TimeWindow.ONE_YEAR;
+            else chosen = TimeWindow.ONE_MONTH;
+            uiPrefs.edit().putString(KEY_WINDOW, chosen.name()).apply();
+            viewModel.setTimeWindow(chosen);
         });
 
         binding.aggToggleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
-            if (checkedId == R.id.btn_agg_total) viewModel.setAggregation(AggregationMode.TOTAL);
-            else if (checkedId == R.id.btn_agg_min) viewModel.setAggregation(AggregationMode.MIN);
-            else if (checkedId == R.id.btn_agg_max) viewModel.setAggregation(AggregationMode.MAX);
-            else viewModel.setAggregation(AggregationMode.MEAN);
+            AggregationMode chosen;
+            if (checkedId == R.id.btn_agg_total) chosen = AggregationMode.TOTAL;
+            else if (checkedId == R.id.btn_agg_min) chosen = AggregationMode.MIN;
+            else if (checkedId == R.id.btn_agg_max) chosen = AggregationMode.MAX;
+            else chosen = AggregationMode.MEAN;
+            uiPrefs.edit().putString(KEY_AGG, chosen.name()).apply();
+            viewModel.setAggregation(chosen);
         });
 
         binding.chartStyleGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (!isChecked) return;
             barMode = (checkedId == R.id.btn_style_bar);
+            uiPrefs.edit().putBoolean(KEY_BAR_MODE, barMode).apply();
             pushChartState();
         });
 
@@ -125,7 +210,12 @@ public class WeeklyTrendsFragment extends Fragment {
 
         binding.weeklyTrendChart.setOnWeekSelectedListener((index, point) -> {
             selectedWeekIdx = index;
+            pendingWeekKey = null;
             expandedDayDate = null;
+            uiPrefs.edit()
+                    .putString(KEY_WEEK_KEY, point.weekKey)
+                    .remove(KEY_EXPANDED_DAY)
+                    .apply();
             renderSelectedWeekDetails(index, point);
         });
 
@@ -134,22 +224,29 @@ public class WeeklyTrendsFragment extends Fragment {
             binding.progressTrends.setVisibility(isLoading ? View.VISIBLE : View.GONE);
             updateEmptyState(isLoading, currentPoints.isEmpty());
         });
+
         viewModel.error.observe(getViewLifecycleOwner(), err -> {
             if (err != null && !err.isEmpty()) {
                 Toast.makeText(requireContext(), err, Toast.LENGTH_SHORT).show();
             }
         });
 
-        viewModel.datasets.observe(getViewLifecycleOwner(), this::renderDatasetChips);
+        viewModel.datasets.observe(getViewLifecycleOwner(), datasets -> {
+            renderDatasetChips(datasets);
+            schedulePendingMetricRestore();
+        });
         viewModel.selectedDataset.observe(getViewLifecycleOwner(),
                 ds -> renderDatasetChips(viewModel.datasets.getValue()));
+
         viewModel.calcTypes.observe(getViewLifecycleOwner(), cts -> {
             updateMetricBufferTriggerText();
             if (activeSheetBinding != null) renderSheetCalcTypes(activeSheetBinding, cts);
+            schedulePendingMetricRestore();
         });
         viewModel.buffers.observe(getViewLifecycleOwner(), bufs -> {
             updateMetricBufferTriggerText();
             if (activeSheetBinding != null) renderSheetBuffers(activeSheetBinding, bufs);
+            schedulePendingMetricRestore();
         });
         viewModel.selectedCalcType.observe(getViewLifecycleOwner(), ct -> updateMetricBufferTriggerText());
         viewModel.selectedBuffer.observe(getViewLifecycleOwner(), buf -> updateMetricBufferTriggerText());
@@ -164,19 +261,116 @@ public class WeeklyTrendsFragment extends Fragment {
         if (viewModel != null) viewModel.refreshIfInvalidated();
     }
 
+    private void schedulePendingMetricRestore() {
+        if (binding == null) return;
+        if (pendingDataset == null && pendingCalcType == null && pendingBuffer == null) return;
+        if (pendingRestoreScheduled) return;
+        pendingRestoreScheduled = true;
+        binding.getRoot().post(() -> {
+            pendingRestoreScheduled = false;
+            if (binding == null) return;
+            applyPendingMetricSelection();
+        });
+    }
+
+    private void applyPendingMetricSelection() {
+        List<String> datasets = viewModel.datasets.getValue();
+        if (datasets == null || datasets.isEmpty()) return;
+
+        if (pendingDataset != null) {
+            String targetDs = pendingDataset;
+            pendingDataset = null;
+            if (datasets.contains(targetDs)) {
+                if (!targetDs.equals(viewModel.selectedDataset.getValue())) {
+                    viewModel.setSelectedDataset(targetDs);
+                }
+            } else {
+                pendingCalcType = null;
+                pendingBuffer = null;
+                return;
+            }
+        }
+
+        if (pendingCalcType != null) {
+            List<String> cts = viewModel.calcTypes.getValue();
+            if (cts != null && !cts.isEmpty()) {
+                String targetCt = pendingCalcType;
+                pendingCalcType = null;
+                if (cts.contains(targetCt)) {
+                    if (!targetCt.equals(viewModel.selectedCalcType.getValue())) {
+                        viewModel.setSelectedCalcType(targetCt);
+                    }
+                } else {
+                    pendingBuffer = null;
+                    return;
+                }
+            }
+        }
+
+        if (pendingBuffer != null) {
+            List<String> bufs = viewModel.buffers.getValue();
+            if (bufs != null && !bufs.isEmpty()) {
+                String targetBuf = pendingBuffer;
+                pendingBuffer = null;
+                if (bufs.contains(targetBuf) && !targetBuf.equals(viewModel.selectedBuffer.getValue())) {
+                    viewModel.setSelectedBuffer(targetBuf);
+                }
+            }
+        }
+    }
+
     private void renderDatasetChips(@Nullable List<String> datasets) {
         binding.trendsDatasetChips.removeAllViews();
         if (datasets == null) return;
         String active = viewModel.selectedDataset.getValue();
         for (String ds : datasets) {
-            Chip chip = new Chip(requireContext());
-            chip.setText(ds);
-            chip.setCheckable(true);
-            chip.setChecked(ds.equals(active));
-            chip.setEnsureMinTouchTargetSize(true);
-            chip.setOnClickListener(v -> viewModel.setSelectedDataset(ds));
+            Chip chip = buildCompactChip(ds, ds.equals(active));
+            chip.setOnClickListener(v -> {
+                pendingDataset = null;
+                pendingCalcType = null;
+                pendingBuffer = null;
+                expandedDayDate = null;
+                uiPrefs.edit()
+                        .putString(KEY_DATASET, ds)
+                        .remove(KEY_CALC_TYPE)
+                        .remove(KEY_BUFFER)
+                        .remove(KEY_EXPANDED_DAY)
+                        .apply();
+                viewModel.setSelectedDataset(ds);
+            });
             binding.trendsDatasetChips.addView(chip);
         }
+    }
+
+    private Chip buildCompactChip(String label, boolean checked) {
+        float dp = getResources().getDisplayMetrics().density;
+        int primaryContainer = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorPrimaryContainer, 0xFFB0ECFF);
+        int onPrimaryContainer = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF001F27);
+        int surfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int onSurfaceVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+        int primary = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int outlineVariant = MaterialColors.getColor(
+                binding.getRoot(), com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
+
+        Chip chip = new Chip(requireContext());
+        chip.setText(label);
+        chip.setCheckable(true);
+        chip.setChecked(checked);
+        chip.setCheckedIconVisible(false);
+        chip.setEnsureMinTouchTargetSize(false);
+        chip.setChipMinHeight(34f * dp);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        chip.setChipCornerRadius(10f * dp);
+        chip.setChipBackgroundColor(ColorStateList.valueOf(checked ? primaryContainer : surfaceVariant));
+        chip.setTextColor(checked ? onPrimaryContainer : onSurfaceVariant);
+        chip.setChipStrokeWidth(1f * dp);
+        chip.setChipStrokeColor(ColorStateList.valueOf(checked ? primary : outlineVariant));
+        return chip;
     }
 
     private void updateMetricBufferTriggerText() {
@@ -215,11 +409,18 @@ public class WeeklyTrendsFragment extends Fragment {
         sheet.sheetCalctypeChips.removeAllViews();
         String active = viewModel.selectedCalcType.getValue();
         for (String ct : calcTypes) {
-            Chip chip = new Chip(requireContext());
-            chip.setText(ct);
-            chip.setCheckable(true);
-            chip.setChecked(ct.equals(active));
-            chip.setOnClickListener(v -> viewModel.setSelectedCalcType(ct));
+            Chip chip = buildCompactChip(ct, ct.equals(active));
+            chip.setOnClickListener(v -> {
+                pendingCalcType = null;
+                pendingBuffer = null;
+                expandedDayDate = null;
+                uiPrefs.edit()
+                        .putString(KEY_CALC_TYPE, ct)
+                        .remove(KEY_BUFFER)
+                        .remove(KEY_EXPANDED_DAY)
+                        .apply();
+                viewModel.setSelectedCalcType(ct);
+            });
             sheet.sheetCalctypeChips.addView(chip);
         }
     }
@@ -233,7 +434,11 @@ public class WeeklyTrendsFragment extends Fragment {
             btn.setText("-".equals(buf) ? "Point" : buf);
             btn.setTextSize(12f);
             btn.setId(View.generateViewId());
-            btn.setOnClickListener(v -> viewModel.setSelectedBuffer(buf));
+            btn.setOnClickListener(v -> {
+                pendingBuffer = null;
+                uiPrefs.edit().putString(KEY_BUFFER, buf).apply();
+                viewModel.setSelectedBuffer(buf);
+            });
             sheet.sheetBufferGroup.addView(btn);
             if (buf.equals(active)) {
                 sheet.sheetBufferGroup.check(btn.getId());
@@ -251,10 +456,9 @@ public class WeeklyTrendsFragment extends Fragment {
     private void renderChart(List<WeekPoint> points) {
         String previousWeekKey = (selectedWeekIdx >= 0 && selectedWeekIdx < currentPoints.size())
                 ? currentPoints.get(selectedWeekIdx).weekKey
-                : null;
+                : pendingWeekKey;
         currentPoints = points != null ? points : Collections.emptyList();
         boolean empty = currentPoints.isEmpty();
-
         updateEmptyState(Boolean.TRUE.equals(viewModel.isLoading.getValue()), empty);
         if (empty) {
             selectedWeekIdx = -1;
@@ -270,18 +474,55 @@ public class WeeklyTrendsFragment extends Fragment {
                 }
             }
         }
-        selectedWeekIdx = preservedIdx >= 0 ? preservedIdx : (currentPoints.size() - 1);
-        expandedDayDate = null;
+        int defaultIdx = currentPoints.size() - 1;
+        for (int i = currentPoints.size() - 1; i >= 0; i--) {
+            if (currentPoints.get(i).hasData) {
+                defaultIdx = i;
+                break;
+            }
+        }
+
+        boolean hasPendingMetric = pendingDataset != null || pendingCalcType != null || pendingBuffer != null;
+        if (preservedIdx >= 0) {
+            selectedWeekIdx = preservedIdx;
+            pendingWeekKey = null;
+        } else {
+            selectedWeekIdx = defaultIdx;
+            if (!hasPendingMetric) {
+                pendingWeekKey = null;
+            }
+        }
+
+        WeekPoint selectedPoint = currentPoints.get(selectedWeekIdx);
+        boolean dateInSelectedWeek = expandedDayDate != null
+                && !expandedDayDate.isBefore(selectedPoint.weekStart)
+                && !expandedDayDate.isAfter(selectedPoint.weekStart.plusDays(6));
+        if (!dateInSelectedWeek) {
+            expandedDayDate = null;
+            if (!hasPendingMetric) {
+                uiPrefs.edit().remove(KEY_EXPANDED_DAY).apply();
+            }
+        }
+        if (!hasPendingMetric) {
+            uiPrefs.edit().putString(KEY_WEEK_KEY, selectedPoint.weekKey).apply();
+        }
+
         pushChartState();
         renderPeriodSummaryStrip(currentPoints);
-        renderSelectedWeekDetails(selectedWeekIdx, currentPoints.get(selectedWeekIdx));
+        renderSelectedWeekDetails(selectedWeekIdx, selectedPoint);
     }
 
     private void selectWeekAt(int index) {
         selectedWeekIdx = index;
+        pendingWeekKey = null;
         expandedDayDate = null;
+        WeekPoint selectedPoint = currentPoints.get(index);
+        uiPrefs.edit()
+                .putString(KEY_WEEK_KEY, selectedPoint.weekKey)
+                .remove(KEY_EXPANDED_DAY)
+                .apply();
         pushChartState();
-        renderSelectedWeekDetails(index, currentPoints.get(index));
+        renderSelectedWeekDetails(index, selectedPoint);
     }
 
     private void pushChartState() {
@@ -308,15 +549,20 @@ public class WeeklyTrendsFragment extends Fragment {
 
     private void renderPeriodSummaryStrip(List<WeekPoint> points) {
         double sum = 0.0;
-        WeekPoint minPt = points.get(0);
-        WeekPoint maxPt = points.get(0);
+        int dataCount = 0;
+        WeekPoint minPt = null;
+        WeekPoint maxPt = null;
         for (WeekPoint p : points) {
+            if (!p.hasData) continue;
             sum += p.displayValue;
-            if (p.displayValue < minPt.displayValue) minPt = p;
-            if (p.displayValue > maxPt.displayValue) maxPt = p;
+            dataCount++;
+            if (minPt == null || p.displayValue < minPt.displayValue) minPt = p;
+            if (maxPt == null || p.displayValue > maxPt.displayValue) maxPt = p;
         }
-        double avg = sum / points.size();
-        String unitSuffix = points.get(0).unit.isEmpty() ? "" : " " + points.get(0).unit;
+        if (dataCount == 0 || minPt == null || maxPt == null) return;
+
+        double avg = sum / dataCount;
+        String unitSuffix = maxPt.unit.isEmpty() ? "" : " " + maxPt.unit;
         TimeWindow window = viewModel.timeWindow.getValue();
         String windowLabel = window != null ? window.label : "1M";
 
@@ -333,18 +579,25 @@ public class WeeklyTrendsFragment extends Fragment {
         LocalDate sunday = point.weekStart.plusDays(6);
         String fullRange = point.weekStart.format(fullFmt) + " – "
                 + sunday.format(fullFmt) + ", " + sunday.getYear();
-
         binding.tvSelectedWeekHeader.setText(fullRange);
-        binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
-                "%s · %d/7 days calculated · %d trips",
-                point.weekKey, point.calculatedDays, point.totalTrips));
-        binding.tvSelectedWeekValue.setText(formatNumber(point.displayValue));
-        binding.tvSelectedWeekUnit.setText(point.unit);
-        binding.tvSelectedWeekUnit.setVisibility(point.unit.isEmpty() ? View.GONE : View.VISIBLE);
 
-        String unitSuffix = point.unit.isEmpty() ? "" : " " + point.unit;
-        binding.tvSelectedWeekRange.setText(String.format(Locale.getDefault(),
-                "%s–%s%s range", formatNumber(point.minValue), formatNumber(point.maxValue), unitSuffix));
+        if (!point.hasData) {
+            binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
+                    "%s · No calculated exposures", point.weekKey));
+            binding.tvSelectedWeekValue.setText("–");
+            binding.tvSelectedWeekUnit.setVisibility(View.GONE);
+            binding.tvSelectedWeekRange.setText("No exposure data this week");
+        } else {
+            binding.tvSelectedWeekMeta.setText(String.format(Locale.getDefault(),
+                    "%s · %d/7 days calculated · %d trips",
+                    point.weekKey, point.calculatedDays, point.totalTrips));
+            binding.tvSelectedWeekValue.setText(formatNumber(point.displayValue));
+            binding.tvSelectedWeekUnit.setText(point.unit);
+            binding.tvSelectedWeekUnit.setVisibility(point.unit.isEmpty() ? View.GONE : View.VISIBLE);
+            String unitSuffix = point.unit.isEmpty() ? "" : " " + point.unit;
+            binding.tvSelectedWeekRange.setText(String.format(Locale.getDefault(),
+                    "Weekly range: %s – %s%s", formatNumber(point.minValue), formatNumber(point.maxValue), unitSuffix));
+        }
 
         renderDeltaText(index, point);
 
@@ -366,27 +619,46 @@ public class WeeklyTrendsFragment extends Fragment {
         int warnColor = MaterialColors.getColor(
                 requireView(), com.google.android.material.R.attr.colorError, 0xFFB45309);
 
-        if (index <= 0 || index - 1 >= currentPoints.size()) {
-            binding.tvSelectedWeekDelta.setText("First week in window");
+        if (!point.hasData) {
+            binding.tvSelectedWeekDelta.setText("No data this week");
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
-        double prevVal = currentPoints.get(index - 1).displayValue;
+        int prevIdx = -1;
+        for (int i = index - 1; i >= 0; i--) {
+            if (currentPoints.get(i).hasData) {
+                prevIdx = i;
+                break;
+            }
+        }
+        if (prevIdx < 0) {
+            binding.tvSelectedWeekDelta.setText(
+                    index == 0 ? "First week in window" : "No prior data in window");
+            binding.tvSelectedWeekDelta.setTextColor(mutedColor);
+            return;
+        }
+        WeekPoint prevPoint = currentPoints.get(prevIdx);
+        int skippedWeeks = (index - prevIdx) - 1;
+        String priorRef = skippedWeeks > 0
+                ? String.format(Locale.getDefault(), "vs %s (%d %s skipped)",
+                prevPoint.weekLabel, skippedWeeks, skippedWeeks == 1 ? "wk" : "wks")
+                : "vs prior wk";
+
+        double prevVal = prevPoint.displayValue;
         if (Math.abs(prevVal) < 1e-6) {
-            binding.tvSelectedWeekDelta.setText("– vs prior wk");
+            binding.tvSelectedWeekDelta.setText("– " + priorRef);
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
         double pct = ((point.displayValue - prevVal) / Math.abs(prevVal)) * 100.0;
         if (Math.abs(pct) <= 0.5) {
-            binding.tvSelectedWeekDelta.setText("Unchanged vs prior wk");
+            binding.tvSelectedWeekDelta.setText("Unchanged " + priorRef);
             binding.tvSelectedWeekDelta.setTextColor(mutedColor);
             return;
         }
         String arrow = pct > 0 ? "↑ +" : "↓ ";
         binding.tvSelectedWeekDelta.setText(
-                String.format(Locale.getDefault(), "%s%.1f%% vs prior wk", arrow, pct));
-
+                String.format(Locale.getDefault(), "%s%.1f%% %s", arrow, pct, priorRef));
         String ds = viewModel.selectedDataset.getValue();
         boolean lowerIsBetter = isLowerBetterDataset(ds);
         boolean favorable = lowerIsBetter ? pct < 0 : pct > 0;
@@ -423,7 +695,6 @@ public class WeeklyTrendsFragment extends Fragment {
             }
         }
         if (count > 0) weekMean /= count;
-
         final double scaleMin = (count > 0 && weekMin < 0) ? weekMin * 1.12 : 0.0;
         final double scaleMax = (count > 0 && weekMax < 0)
                 ? Math.max(weekMax * 0.88, scaleMin + 1e-6)
@@ -432,8 +703,11 @@ public class WeeklyTrendsFragment extends Fragment {
         final double meanRatio = Math.min(1.0, Math.max(0.0, (weekMean - scaleMin) / scaleSpan));
 
         DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.getDefault());
+        float dp = getResources().getDisplayMetrics().density;
         int primaryColor = MaterialColors.getColor(
                 requireView(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int surfaceVariant = MaterialColors.getColor(
+                requireView(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
         int mutedColor = MaterialColors.getColor(
                 requireView(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF525E63);
         int goodColor = MaterialColors.getColor(
@@ -450,7 +724,6 @@ public class WeeklyTrendsFragment extends Fragment {
 
             ItemWeeklyDayRowBinding row = ItemWeeklyDayRowBinding.inflate(
                     getLayoutInflater(), binding.weekDaysContainer, false);
-
             row.tvDayDate.setText(date.format(dayFmt));
             row.dayRowDivider.setVisibility(offset == 6 ? View.GONE : View.VISIBLE);
 
@@ -460,7 +733,7 @@ public class WeeklyTrendsFragment extends Fragment {
                 row.tvDayValue.setTextColor(mutedColor);
                 row.ivDayExpand.setVisibility(View.GONE);
                 row.dayBarRow.setVisibility(View.GONE);
-                row.dayRowHeader.setAlpha(0.62f);
+                row.dayRowHeader.setAlpha(0.55f);
                 binding.weekDaysContainer.addView(row.getRoot());
                 continue;
             }
@@ -468,7 +741,16 @@ public class WeeklyTrendsFragment extends Fragment {
             row.tvDayTrips.setText(String.format(Locale.getDefault(),
                     "%d %s", day.tripCount, day.tripCount == 1 ? "trip" : "trips"));
             row.tvDayValue.setText(formatNumber(val.value) + unitSuffix);
-            row.dayBarFill.setBackgroundColor(primaryColor);
+
+            GradientDrawable trackBg = new GradientDrawable();
+            trackBg.setCornerRadius(4f * dp);
+            trackBg.setColor(surfaceVariant);
+            row.dayBarTrack.setBackground(trackBg);
+
+            GradientDrawable fillBg = new GradientDrawable();
+            fillBg.setCornerRadius(4f * dp);
+            fillBg.setColor(primaryColor);
+            row.dayBarFill.setBackground(fillBg);
 
             final double fillRatio = Math.min(1.0, Math.max(0.04, (val.value - scaleMin) / scaleSpan));
             row.dayBarTrack.post(() -> {
@@ -477,7 +759,6 @@ public class WeeklyTrendsFragment extends Fragment {
                 ViewGroup.LayoutParams fillLp = row.dayBarFill.getLayoutParams();
                 fillLp.width = Math.max(4, (int) Math.round(trackW * fillRatio));
                 row.dayBarFill.setLayoutParams(fillLp);
-
                 row.dayBarMeanTick.setTranslationX((float) (trackW * meanRatio));
             });
 
@@ -500,11 +781,16 @@ public class WeeklyTrendsFragment extends Fragment {
             row.dayBuffersExpanded.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
             row.ivDayExpand.setRotation(isExpanded ? 180f : 0f);
             if (isExpanded) {
-                populateBufferSensitivity(row.dayBuffersExpanded, day, ds, ct, buf);
+                populateBufferSensitivity(row.dayBuffersExpanded, day, ds, ct, buf, dp);
             }
 
             row.dayRowHeader.setOnClickListener(v -> {
                 expandedDayDate = date.equals(expandedDayDate) ? null : date;
+                if (expandedDayDate != null) {
+                    uiPrefs.edit().putString(KEY_EXPANDED_DAY, expandedDayDate.toString()).apply();
+                } else {
+                    uiPrefs.edit().remove(KEY_EXPANDED_DAY).apply();
+                }
                 renderDailyBreakdown(point);
             });
 
@@ -512,33 +798,100 @@ public class WeeklyTrendsFragment extends Fragment {
         }
     }
 
-    private void populateBufferSensitivity(LinearLayout container, DayExposure day,
-                                           String ds, String ct, String activeBuf) {
+    private void populateBufferSensitivity(
+            LinearLayout container,
+            DayExposure day,
+            String ds,
+            String ct,
+            String activeBuf,
+            float dp) {
         container.removeAllViews();
+
+        List<DayMetricValue> matches = new ArrayList<>();
+        double maxAbs = 1e-6;
         for (DayMetricValue m : day.metrics) {
-            if (!m.dataset.equals(ds) || !m.calcType.equals(ct)) continue;
+            if (m.dataset.equals(ds) && m.calcType.equals(ct)) {
+                matches.add(m);
+                maxAbs = Math.max(maxAbs, Math.abs(m.value));
+            }
+        }
+        if (matches.isEmpty()) return;
+
+        int surfaceVariant = MaterialColors.getColor(
+                requireView(), com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int primary = MaterialColors.getColor(
+                requireView(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int onSurface = MaterialColors.getColor(
+                requireView(), com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
+        int onSurfaceVariant = MaterialColors.getColor(
+                requireView(), com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+
+        GradientDrawable drawerBg = new GradientDrawable();
+        drawerBg.setCornerRadius(10f * dp);
+        drawerBg.setColor(Color.argb(95, Color.red(surfaceVariant),
+                Color.green(surfaceVariant), Color.blue(surfaceVariant)));
+        container.setBackground(drawerBg);
+        int pad = Math.round(10f * dp);
+        container.setPadding(pad, Math.round(8f * dp), pad, Math.round(8f * dp));
+
+        for (DayMetricValue m : matches) {
+            boolean isActive = m.buffer.equals(activeBuf);
+            LinearLayout rowWrap = new LinearLayout(requireContext());
+            rowWrap.setOrientation(LinearLayout.VERTICAL);
+            rowWrap.setPadding(0, Math.round(4f * dp), 0, Math.round(4f * dp));
+
             LinearLayout line = new LinearLayout(requireContext());
             line.setOrientation(LinearLayout.HORIZONTAL);
-            line.setPadding(8, 6, 8, 6);
+            line.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView left = new TextView(requireContext());
             left.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             left.setText("-".equals(m.buffer) ? "Point buffer" : m.buffer + " buffer");
             left.setTextSize(12f);
-            if (m.buffer.equals(activeBuf)) {
-                left.setTextColor(MaterialColors.getColor(
-                        requireView(), com.google.android.material.R.attr.colorPrimary, 0xFF00687C));
-            }
+            left.setTypeface(null, isActive ? Typeface.BOLD : Typeface.NORMAL);
+            left.setTextColor(isActive ? primary : onSurfaceVariant);
 
             TextView right = new TextView(requireContext());
             String unit = m.unit.isEmpty() ? "" : " " + m.unit;
             right.setText(formatNumber(m.value) + unit);
             right.setTextSize(12f);
+            right.setTypeface(null, isActive ? Typeface.BOLD : Typeface.NORMAL);
+            right.setTextColor(isActive ? primary : onSurface);
             right.setFontFeatureSettings("tnum");
 
             line.addView(left);
             line.addView(right);
-            container.addView(line);
+            rowWrap.addView(line);
+
+            LinearLayout miniTrack = new LinearLayout(requireContext());
+            LinearLayout.LayoutParams trkLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(4f * dp));
+            trkLp.topMargin = Math.round(4f * dp);
+            miniTrack.setLayoutParams(trkLp);
+            GradientDrawable trkBg = new GradientDrawable();
+            trkBg.setCornerRadius(2f * dp);
+            trkBg.setColor(Color.argb(90, Color.red(onSurfaceVariant),
+                    Color.green(onSurfaceVariant), Color.blue(onSurfaceVariant)));
+            miniTrack.setBackground(trkBg);
+
+            float ratio = (float) Math.max(0.06, Math.min(1.0, Math.abs(m.value) / maxAbs));
+            View miniFill = new View(requireContext());
+            miniFill.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, ratio));
+            GradientDrawable fillBg = new GradientDrawable();
+            fillBg.setCornerRadius(2f * dp);
+            fillBg.setColor(isActive ? primary : onSurfaceVariant);
+            miniFill.setBackground(fillBg);
+
+            View miniSpacer = new View(requireContext());
+            miniSpacer.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - ratio));
+
+            miniTrack.addView(miniFill);
+            miniTrack.addView(miniSpacer);
+            rowWrap.addView(miniTrack);
+
+            container.addView(rowWrap);
         }
     }
 

@@ -1,5 +1,7 @@
 package uk.ac.cam.cares.jps.sensor.source.network;
 
+import static uk.ac.cam.cares.jps.utils.Utils.computeHash;
+
 import android.content.Context;
 import android.util.Base64;
 
@@ -25,8 +27,6 @@ import okhttp3.Response;
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.sensor.source.database.SensorLocalSource;
 import uk.ac.cam.cares.jps.sensor.source.database.model.entity.UnsentData;
-
-import static uk.ac.cam.cares.jps.utils.Utils.computeHash;
 
 /**
  * A class that commits data to the network database.

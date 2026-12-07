@@ -57,6 +57,9 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private static final String TAG = "WeeklyTrendsVM";
     private static final String PREFS_EXPOSURE_CACHE = "compare_trips_cache";
     private static final String PREFS_TRAJ_META_CACHE = "compare_trips_traj_cache";
+    private static final String KEY_LAST_CALC_MS = "__last_calc_ms";
+    private static final String PREFIX_CALC_MS = "__calc_ms|";
+    private static final String PREFIX_TRENDS_LOADED_MS = "__trends_loaded_ms|";
     private static final int TRAJ_CACHE_SCHEMA_VERSION = 2;
 
     private static final int MAX_CONCURRENT_REQUESTS = 1;
@@ -146,6 +149,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
         public final int calculatedDays;
         public final int totalTrips;
         public final List<DayExposure> days;
+        public final boolean hasData;
 
         WeekPoint(String weekKey, String weekLabel, String dateRange, LocalDate weekStart,
                   double displayValue, double minValue, double maxValue, String unit,
@@ -161,6 +165,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
             this.calculatedDays = calculatedDays;
             this.totalTrips = totalTrips;
             this.days = days;
+            this.hasData = calculatedDays > 0;
         }
     }
 
@@ -255,6 +260,8 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private Map<YearMonthCompositeKey, List<Integer>> cachedTrajectoryDates;
     private LocalDate latestRecordedDate;
     private final List<DayExposure> loadedDays = new ArrayList<>();
+    private final Set<LocalDate> invalidatedDays = Collections.synchronizedSet(new HashSet<>());
+    private final Set<LocalDate> verifiedThisSessionDays = Collections.synchronizedSet(new HashSet<>());
     private int loadGeneration = 0;
     private long lastLoadedCalcMs = 0L;
 
@@ -270,6 +277,19 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private TimeWindow activeTimeWindow = TimeWindow.ONE_MONTH;
     private AggregationMode activeAggregation = AggregationMode.MEAN;
 
+    private final SharedPreferences.OnSharedPreferenceChangeListener exposurePrefsListener =
+            (prefs, key) -> {
+                if (key == null) return;
+                if (key.startsWith(PREFIX_CALC_MS)) {
+                    try {
+                        LocalDate day = LocalDate.parse(key.substring(PREFIX_CALC_MS.length()));
+                        invalidatedDays.add(day);
+                        verifiedThisSessionDays.remove(day);
+                    } catch (Exception ignored) {
+                    }
+                }
+            };
+
     @Inject
     public WeeklyTrendsViewModel(
             DatesWithTrajectoryRepository datesRepository,
@@ -281,6 +301,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
         this.exposureInfoRepository = exposureInfoRepository;
         this.exposureCachePrefs = context.getSharedPreferences(PREFS_EXPOSURE_CACHE, Context.MODE_PRIVATE);
         this.trajMetaCachePrefs = context.getSharedPreferences(PREFS_TRAJ_META_CACHE, Context.MODE_PRIVATE);
+        this.exposureCachePrefs.registerOnSharedPreferenceChangeListener(exposurePrefsListener);
     }
 
     @Override
@@ -288,6 +309,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
         super.onCleared();
         loadGeneration++;
         mainHandler.removeCallbacksAndMessages(null);
+        exposureCachePrefs.unregisterOnSharedPreferenceChangeListener(exposurePrefsListener);
     }
 
     public void initIfNeeded() {
@@ -296,13 +318,14 @@ public class WeeklyTrendsViewModel extends ViewModel {
     }
 
     public void refresh() {
+        verifiedThisSessionDays.clear();
         loadDatesAndFetchWindow(true);
     }
 
     public void refreshIfInvalidated() {
         if (cachedTrajectoryDates == null) return;
-        long latestCalcMs = exposureCachePrefs.getLong("__last_calc_ms", 0L);
-        if (latestCalcMs > lastLoadedCalcMs) {
+        long latestCalcMs = exposureCachePrefs.getLong(KEY_LAST_CALC_MS, 0L);
+        if (latestCalcMs > lastLoadedCalcMs || !invalidatedDays.isEmpty()) {
             loadDatesAndFetchWindow(false);
         }
     }
@@ -355,6 +378,13 @@ public class WeeklyTrendsViewModel extends ViewModel {
         rebuildWeeklySeries(activeDataset, activeCalcType, activeBuffer, activeAggregation);
     }
 
+    private boolean isDayInvalidated(LocalDate day) {
+        if (invalidatedDays.contains(day)) return true;
+        long calcMs = exposureCachePrefs.getLong(PREFIX_CALC_MS + day, 0L);
+        long loadedMs = trajMetaCachePrefs.getLong(PREFIX_TRENDS_LOADED_MS + day, 0L);
+        return calcMs > loadedMs;
+    }
+
     private void loadDatesAndFetchWindow(boolean forceRefresh) {
         int gen = ++loadGeneration;
         mainHandler.removeCallbacksAndMessages(null);
@@ -380,7 +410,7 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
     private void fetchDaysInWindow(TimeWindow window, boolean forceRefresh, int gen) {
         mainHandler.removeCallbacksAndMessages(null);
-        lastLoadedCalcMs = exposureCachePrefs.getLong("__last_calc_ms", 0L);
+        lastLoadedCalcMs = exposureCachePrefs.getLong(KEY_LAST_CALC_MS, 0L);
         LocalDate anchor = latestRecordedDate != null ? latestRecordedDate : LocalDate.now();
         LocalDate cutoff = anchor.minusMonths(window.months)
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
@@ -419,56 +449,85 @@ public class WeeklyTrendsViewModel extends ViewModel {
             return;
         }
 
-        _isLoading.postValue(true);
         ZoneId zone = ZoneId.systemDefault();
         Map<LocalDate, String> dayJsons = new LinkedHashMap<>();
-        Queue<LocalDate> toFetch = new ArrayDeque<>();
+        Map<LocalDate, String> cachedSignatures = new HashMap<>();
+        Queue<LocalDate> priorityQueue = new ArrayDeque<>();
+        Queue<LocalDate> silentQueue = new ArrayDeque<>();
 
         for (LocalDate day : windowDates) {
             boolean isLatest = day.equals(latestRecordedDate);
             String cached = exposureCachePrefs.getString(day.toString(), null);
-            if (!forceRefresh && !isLatest && hasParsedTripMetrics(cached)) {
+            boolean hasCache = hasParsedTripMetrics(cached);
+            boolean invalidated = isDayInvalidated(day);
+
+            if (hasCache) {
                 dayJsons.put(day, cached);
-            } else {
-                toFetch.add(day);
+                cachedSignatures.put(day, buildDayMetricsSignature(cached));
+            }
+
+            if (forceRefresh || invalidated || !hasCache) {
+                priorityQueue.add(day);
+            } else if (isLatest || !verifiedThisSessionDays.contains(day)) {
+                silentQueue.add(day);
             }
         }
 
+        boolean hasPriorityWork = !priorityQueue.isEmpty();
+        _isLoading.postValue(hasPriorityWork);
+
         if (!dayJsons.isEmpty()) {
-            parseAndPublish(snapshotMap(dayJsons), gen, toFetch.isEmpty());
+            parseAndPublish(snapshotMap(dayJsons), gen, !hasPriorityWork);
         }
-        if (toFetch.isEmpty()) {
+
+        if (priorityQueue.isEmpty() && silentQueue.isEmpty()) {
             return;
         }
 
-        final int total = toFetch.size();
-        final int[] completed = {0};
-        final int[] failed = {0};
-        int workers = Math.min(MAX_CONCURRENT_REQUESTS, total);
+        final int totalPriority = priorityQueue.size();
+        final int[] completedPriority = {0};
+        final int[] failedPriority = {0};
+        int totalTasks = priorityQueue.size() + silentQueue.size();
+        int workers = Math.min(MAX_CONCURRENT_REQUESTS, totalTasks);
         for (int i = 0; i < workers; i++) {
-            fetchNextDay(toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            fetchNextDay(priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                    totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
         }
     }
 
-    private void fetchNextDay(Queue<LocalDate> toFetch,
+    private void fetchNextDay(Queue<LocalDate> priorityQueue,
+                              Queue<LocalDate> silentQueue,
                               Map<LocalDate, String> dayJsons,
-                              int total,
-                              int[] completed,
-                              int[] failed,
+                              Map<LocalDate, String> cachedSignatures,
+                              int totalPriority,
+                              int[] completedPriority,
+                              int[] failedPriority,
                               ZoneId zone,
                               boolean forceRefresh,
                               int gen) {
         if (gen != loadGeneration) return;
-        LocalDate day;
-        synchronized (toFetch) {
-            day = toFetch.poll();
+        final LocalDate day;
+        final boolean isSilent;
+        synchronized (priorityQueue) {
+            LocalDate p = priorityQueue.poll();
+            if (p != null) {
+                day = p;
+                isSilent = false;
+            } else {
+                day = silentQueue.poll();
+                isSilent = true;
+            }
         }
         if (day == null) return;
 
         boolean isLatest = day.equals(latestRecordedDate);
-        List<SessionWindow> cachedSessions = (!forceRefresh && !isLatest) ? readCachedDaySessions(day) : null;
+        boolean mustInvalidate = forceRefresh || isSilent || isLatest || isDayInvalidated(day);
+        List<SessionWindow> cachedSessions = (!forceRefresh && !isLatest && !isDayInvalidated(day))
+                ? readCachedDaySessions(day) : null;
         if (cachedSessions != null) {
-            fetchDayViaSessions(day, cachedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            fetchDayViaSessions(day, cachedSessions, mustInvalidate, isSilent,
+                    priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                    totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             return;
         }
 
@@ -479,39 +538,50 @@ public class WeeklyTrendsViewModel extends ViewModel {
             public void onSuccess(String trajectoryJson) {
                 if (gen != loadGeneration) return;
                 List<SessionWindow> sessions = parseDaySessions(trajectoryJson);
-                fetchDayViaSessions(day, sessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                fetchDayViaSessions(day, sessions, mustInvalidate, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             }
 
             @Override
             public void onFailure(Throwable throwable) {
                 if (gen != loadGeneration) return;
                 Log.w(TAG, "Trajectory fetch failed for " + day + ", falling back to day timeline query", throwable);
-                fetchFullDayFallback(day, lb, ub, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                fetchFullDayFallback(day, lb, ub, mustInvalidate, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             }
         });
     }
 
     private void fetchDayViaSessions(LocalDate day,
                                      List<SessionWindow> allSessions,
-                                     Queue<LocalDate> toFetch,
+                                     boolean mustInvalidate,
+                                     boolean isSilent,
+                                     Queue<LocalDate> priorityQueue,
+                                     Queue<LocalDate> silentQueue,
                                      Map<LocalDate, String> dayJsons,
-                                     int total,
-                                     int[] completed,
-                                     int[] failed,
+                                     Map<LocalDate, String> cachedSignatures,
+                                     int totalPriority,
+                                     int[] completedPriority,
+                                     int[] failedPriority,
                                      ZoneId zone,
                                      boolean forceRefresh,
                                      int gen) {
         if (gen != loadGeneration) return;
         List<SessionWindow> querySessions = buildQueryableSessions(allSessions);
         if (querySessions.isEmpty()) {
-            finishDayFetch(day, null, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            finishDayFetch(day, null, false, isSilent,
+                    priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                    totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             return;
         }
 
         List<JSONObject> mergedTripGroups = new ArrayList<>();
         Set<String> seenGroupKeys = new HashSet<>();
         fetchSessionAtIndex(day, querySessions, 0, mergedTripGroups, seenGroupKeys, 0,
-                toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                mustInvalidate, isSilent, priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
     }
 
     private void fetchSessionAtIndex(LocalDate day,
@@ -520,18 +590,24 @@ public class WeeklyTrendsViewModel extends ViewModel {
                                      List<JSONObject> mergedTripGroups,
                                      Set<String> seenGroupKeys,
                                      int failedSessions,
-                                     Queue<LocalDate> toFetch,
+                                     boolean mustInvalidate,
+                                     boolean isSilent,
+                                     Queue<LocalDate> priorityQueue,
+                                     Queue<LocalDate> silentQueue,
                                      Map<LocalDate, String> dayJsons,
-                                     int total,
-                                     int[] completed,
-                                     int[] failed,
+                                     Map<LocalDate, String> cachedSignatures,
+                                     int totalPriority,
+                                     int[] completedPriority,
+                                     int[] failedPriority,
                                      ZoneId zone,
                                      boolean forceRefresh,
                                      int gen) {
         if (gen != loadGeneration) return;
         if (index >= sessions.size()) {
             if (failedSessions == sessions.size() && mergedTripGroups.isEmpty()) {
-                finishDayFetch(day, null, true, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                finishDayFetch(day, null, true, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
                 return;
             }
             JSONArray arr = new JSONArray();
@@ -542,18 +618,21 @@ public class WeeklyTrendsViewModel extends ViewModel {
             if (failedSessions == 0 && hasParsedTripMetrics(mergedJson)) {
                 exposureCachePrefs.edit().putString(day.toString(), mergedJson).apply();
             }
-            finishDayFetch(day, mergedJson, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+            finishDayFetch(day, mergedJson, failedSessions > 0 && mergedTripGroups.isEmpty(), isSilent,
+                    priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                    totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             return;
         }
 
         SessionWindow session = sessions.get(index);
-        boolean isLatest = day.equals(latestRecordedDate);
-        if (!forceRefresh && !isLatest) {
+        if (!mustInvalidate) {
             String cachedSeg = exposureInfoRepository.getCachedTimelineResults(session.startMs, session.endMs);
             if (cachedSeg != null) {
                 collectTripGroupsFromTimelineJson(cachedSeg, mergedTripGroups, seenGroupKeys);
                 fetchSessionAtIndex(day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
-                        failedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                        failedSessions, mustInvalidate, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
                 return;
             }
         } else {
@@ -567,7 +646,9 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 collectTripGroupsFromTimelineJson(json, mergedTripGroups, seenGroupKeys);
                 mainHandler.postDelayed(() -> fetchSessionAtIndex(
                                 day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
-                                failedSessions, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                                failedSessions, mustInvalidate, isSilent,
+                                priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                                totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen),
                         GAP_BETWEEN_SESSIONS_MS);
             }
 
@@ -577,7 +658,9 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 Log.w(TAG, "Session exposure query failed for " + day + " (" + session.sessionId + ")", throwable);
                 mainHandler.postDelayed(() -> fetchSessionAtIndex(
                                 day, sessions, index + 1, mergedTripGroups, seenGroupKeys,
-                                failedSessions + 1, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                                failedSessions + 1, mustInvalidate, isSilent,
+                                priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                                totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen),
                         GAP_BETWEEN_SESSIONS_MS);
             }
         });
@@ -586,15 +669,19 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private void fetchFullDayFallback(LocalDate day,
                                       long lb,
                                       long ub,
-                                      Queue<LocalDate> toFetch,
+                                      boolean mustInvalidate,
+                                      boolean isSilent,
+                                      Queue<LocalDate> priorityQueue,
+                                      Queue<LocalDate> silentQueue,
                                       Map<LocalDate, String> dayJsons,
-                                      int total,
-                                      int[] completed,
-                                      int[] failed,
+                                      Map<LocalDate, String> cachedSignatures,
+                                      int totalPriority,
+                                      int[] completedPriority,
+                                      int[] failedPriority,
                                       ZoneId zone,
                                       boolean forceRefresh,
                                       int gen) {
-        if (forceRefresh || day.equals(latestRecordedDate)) {
+        if (mustInvalidate) {
             exposureInfoRepository.invalidate(lb, ub);
         }
         fetchWindowWithRetry(lb, ub, 1, gen, new RepositoryCallback<>() {
@@ -604,14 +691,18 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 if (hasParsedTripMetrics(result)) {
                     exposureCachePrefs.edit().putString(day.toString(), result).apply();
                 }
-                finishDayFetch(day, result, false, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                finishDayFetch(day, result, false, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             }
 
             @Override
             public void onFailure(Throwable throwable) {
                 if (gen != loadGeneration) return;
                 Log.w(TAG, "Full-day exposure query failed for " + day, throwable);
-                finishDayFetch(day, null, true, toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen);
+                finishDayFetch(day, null, true, isSilent,
+                        priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                        totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen);
             }
         });
     }
@@ -646,43 +737,76 @@ public class WeeklyTrendsViewModel extends ViewModel {
     private void finishDayFetch(LocalDate day,
                                 @Nullable String json,
                                 boolean dayFailed,
-                                Queue<LocalDate> toFetch,
+                                boolean isSilent,
+                                Queue<LocalDate> priorityQueue,
+                                Queue<LocalDate> silentQueue,
                                 Map<LocalDate, String> dayJsons,
-                                int total,
-                                int[] completed,
-                                int[] failed,
+                                Map<LocalDate, String> cachedSignatures,
+                                int totalPriority,
+                                int[] completedPriority,
+                                int[] failedPriority,
                                 ZoneId zone,
                                 boolean forceRefresh,
                                 int gen) {
         if (gen != loadGeneration) return;
-        boolean addedMetrics = false;
-        if (json != null && !json.isBlank()) {
-            synchronized (dayJsons) {
-                dayJsons.put(day, json);
+
+        boolean metricsChanged = false;
+        boolean hasMetrics = hasParsedTripMetrics(json);
+        if (!dayFailed && json != null && !json.isBlank()) {
+            String newSig = buildDayMetricsSignature(json);
+            String prevSig;
+            synchronized (cachedSignatures) {
+                prevSig = cachedSignatures.get(day);
+                metricsChanged = !strEquals(newSig, prevSig);
+                if (metricsChanged) {
+                    cachedSignatures.put(day, newSig);
+                }
             }
-            addedMetrics = hasParsedTripMetrics(json);
+            if (hasMetrics) {
+                synchronized (dayJsons) {
+                    dayJsons.put(day, json);
+                }
+            }
         }
 
-        boolean done;
+        if (!dayFailed) {
+            invalidatedDays.remove(day);
+            verifiedThisSessionDays.add(day);
+            trajMetaCachePrefs.edit()
+                    .putLong(PREFIX_TRENDS_LOADED_MS + day, System.currentTimeMillis())
+                    .apply();
+        }
+
+        boolean priorityDone;
         int failedCount;
-        synchronized (toFetch) {
-            completed[0]++;
-            if (dayFailed) failed[0]++;
-            done = completed[0] >= total;
-            failedCount = failed[0];
+        boolean hasMoreWork;
+        synchronized (priorityQueue) {
+            if (!isSilent) {
+                completedPriority[0]++;
+                if (dayFailed) failedPriority[0]++;
+            }
+            priorityDone = completedPriority[0] >= totalPriority;
+            failedCount = failedPriority[0];
+            hasMoreWork = !priorityQueue.isEmpty() || !silentQueue.isEmpty();
         }
 
-        if (done) {
-            parseAndPublish(snapshotMap(dayJsons), gen, true);
-            if (failedCount > 0 && loadedDays.isEmpty()) {
-                _error.postValue("Could not load exposure results for " + failedCount + " day(s). Tap refresh to retry.");
-            }
-        } else {
-            if (addedMetrics) {
+        if (!isSilent) {
+            if (priorityDone) {
+                parseAndPublish(snapshotMap(dayJsons), gen, true);
+                if (failedCount > 0 && loadedDays.isEmpty()) {
+                    _error.postValue("Could not load exposure results for " + failedCount + " day(s). Tap refresh to retry.");
+                }
+            } else if (hasMetrics && metricsChanged) {
                 parseAndPublish(snapshotMap(dayJsons), gen, false);
             }
+        } else if (hasMetrics && metricsChanged) {
+            parseAndPublish(snapshotMap(dayJsons), gen, true);
+        }
+
+        if (hasMoreWork) {
             mainHandler.postDelayed(
-                    () -> fetchNextDay(toFetch, dayJsons, total, completed, failed, zone, forceRefresh, gen),
+                    () -> fetchNextDay(priorityQueue, silentQueue, dayJsons, cachedSignatures,
+                            totalPriority, completedPriority, failedPriority, zone, forceRefresh, gen),
                     GAP_BETWEEN_DAYS_MS);
         }
     }
@@ -691,6 +815,36 @@ public class WeeklyTrendsViewModel extends ViewModel {
         synchronized (src) {
             return new LinkedHashMap<>(src);
         }
+    }
+
+    private String buildDayMetricsSignature(@Nullable String json) {
+        if (json == null || json.isBlank()) return "";
+        try {
+            JSONArray groups = new JSONArray(json);
+            List<String> tokens = new ArrayList<>();
+            for (int i = 0; i < groups.length(); i++) {
+                JSONObject group = groups.optJSONObject(i);
+                if (group == null) continue;
+                String key = group.optString("key", "");
+                int tripIdx = resolveTripIndex(group, key);
+                if (tripIdx <= 0 && !key.toLowerCase(Locale.ROOT).startsWith("trip")) continue;
+                JSONObject results = group.optJSONObject("results");
+                if (results == null || results.length() == 0) continue;
+                List<DayMetricValue> parsed = parseGroupResults(results);
+                for (DayMetricValue m : parsed) {
+                    tokens.add(tripIdx + "|" + m.dataset + "|" + m.calcType + "|"
+                            + m.buffer + "|" + String.format(Locale.US, "%.6f", m.value) + "|" + m.unit);
+                }
+            }
+            Collections.sort(tokens);
+            return String.join(";", tokens);
+        } catch (JSONException ignored) {
+            return json;
+        }
+    }
+
+    private static boolean strEquals(@Nullable String a, @Nullable String b) {
+        return a == null ? b == null : a.equals(b);
     }
 
     private void parseAndPublish(Map<LocalDate, String> dayJsons, int gen, boolean finalPass) {
@@ -967,7 +1121,9 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
         WeekFields iso = WeekFields.ISO;
         DateTimeFormatter rangeFmt = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault());
-        List<WeekPoint> points = new ArrayList<>();
+        Map<LocalDate, WeekPoint> populatedByMonday = new LinkedHashMap<>();
+        LocalDate firstDataMonday = null;
+        LocalDate lastDataMonday = null;
 
         for (LocalDate monday : sortedMondays) {
             List<DayExposure> weekDays = byWeekMonday.get(monday);
@@ -1020,10 +1176,45 @@ public class WeeklyTrendsViewModel extends ViewModel {
             LocalDate sunday = monday.plusDays(6);
             String dateRange = monday.format(rangeFmt) + " – " + sunday.format(rangeFmt);
 
-            points.add(new WeekPoint(
+            populatedByMonday.put(monday, new WeekPoint(
                     weekKey, weekLabel, dateRange, monday,
                     displayValue, min, max, unit,
                     vals.size(), totalTrips, weekDays));
+
+            if (firstDataMonday == null || monday.isBefore(firstDataMonday)) {
+                firstDataMonday = monday;
+            }
+            if (lastDataMonday == null || monday.isAfter(lastDataMonday)) {
+                lastDataMonday = monday;
+            }
+        }
+
+        if (populatedByMonday.isEmpty() || firstDataMonday == null || lastDataMonday == null) {
+            _weekPoints.postValue(new ArrayList<>());
+            return;
+        }
+
+        LocalDate anchor = latestRecordedDate != null ? latestRecordedDate : LocalDate.now();
+        LocalDate anchorMonday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate endMonday = lastDataMonday.isAfter(anchorMonday) ? lastDataMonday : anchorMonday;
+
+        List<WeekPoint> points = new ArrayList<>();
+        for (LocalDate monday = firstDataMonday; !monday.isAfter(endMonday); monday = monday.plusWeeks(1)) {
+            WeekPoint existing = populatedByMonday.get(monday);
+            if (existing != null) {
+                points.add(existing);
+                continue;
+            }
+            int weekNum = monday.get(iso.weekOfWeekBasedYear());
+            int weekYear = monday.get(iso.weekBasedYear());
+            String weekKey = String.format(Locale.US, "%d-W%02d", weekYear, weekNum);
+            String weekLabel = String.format(Locale.US, "W%02d", weekNum);
+            LocalDate sunday = monday.plusDays(6);
+            String dateRange = monday.format(rangeFmt) + " – " + sunday.format(rangeFmt);
+            points.add(new WeekPoint(
+                    weekKey, weekLabel, dateRange, monday,
+                    0.0, 0.0, 0.0, "",
+                    0, 0, Collections.emptyList()));
         }
 
         _weekPoints.postValue(points);

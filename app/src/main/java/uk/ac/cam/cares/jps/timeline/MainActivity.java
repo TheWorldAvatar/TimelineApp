@@ -44,7 +44,6 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
         super.onCreate(savedInstanceState);
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-
         setupDrawer();
     }
 
@@ -59,7 +58,6 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
         final int navInitTop = binding.appNavView.getPaddingTop();
         final int navInitRight = binding.appNavView.getPaddingRight();
         final int navInitBottom = binding.appNavView.getPaddingBottom();
-
         ViewCompat.setOnApplyWindowInsetsListener(binding.appNavView, (v, insets) -> {
             Insets bars = insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
@@ -151,7 +149,6 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
             targetDestId = uk.ac.cam.cares.jps.user.R.id.compare_trips;
             deepLinkRes = uk.ac.cam.cares.jps.utils.R.string.compare_trips_link;
         }
-
         if (targetDestId != 0) {
             if (currentId != targetDestId) {
                 navigateByDeepLink(deepLinkRes, true);

@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <string name="login">Login</string>
     <string name="connection_error">Connection failed, please check your network connection</string>
     <string name="login_failure_due_to_check_system_clock">We could not log you in because your clock settings appear to be incorrect. Please check your clock and try again.</string>
-    <string name="fail_to_login_title">Login Failed</string>
     <string name="fail_to_login">Fail to login, please try again.</string>
     <string name="login_canceled">Login canceled</string>
     <string name="account_setting">Account Setting</string>
@@ -18,18 +16,6 @@
     <string name="delete_account">Delete Account</string>
     <string name="start_recording">Start Recording</string>
     <string name="stop_recording">Stop Recording</string>
-    <string name="location_permission_explanation">Location data is used for trajectory recording.</string>
-    <string name="audio_permission_explanation">Microphone is used for sound level analysis.</string>
-    <string name="notification_permission_explanation">Notification is used to indicate the app is currently reading your sensor data.</string>
-    <string name="sensor_name_accelerometer">Accelerometer</string>
-    <string name="sensor_name_gyroscope">Gyroscope</string>
-    <string name="sensor_name_magnetometer">Magnetometer</string>
-    <string name="sensor_name_light">Light</string>
-    <string name="sensor_name_humidity">Humidity</string>
-    <string name="sensor_name_pressure">Pressure</string>
-    <string name="sensor_name_gravity">Gravity</string>
-    <string name="sensor_name_location">Location</string>
-    <string name="sensor_name_microphone">Microphone</string>
     <string name="sensor_description_accelerometer">Measures acceleration.</string>
     <string name="sensor_description_gyroscope">Tracks rotation rate.</string>
     <string name="sensor_description_magnetometer">Detects magnetic fields.</string>
@@ -41,9 +27,7 @@
     <string name="sensor_description_microphone">Captures sound levels.</string>
     <string name="sensor_description_activity">Detects user activity.</string>
     <string name="sensor_description">Sensor Description</string>
-    <string name="help">Help</string>
     <string name="help_topic_about">About</string>
-    <string name="help_topic_getting_started">Getting Started</string>
     <string name="help_topic_map">Map Interactions</string>
     <string name="help_topic_sensor_documentation">Sensor Documentation</string>
     <string name="help_topic_helpful_features">Helpful Features</string>
@@ -243,12 +227,10 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="auto_start_description">Automatically start recording your activity when the app is opened</string>
     <string name="auto_start_recording_off">Auto-Start Recording (off)</string>
     <string name="auto_delete_on_off">Auto-delete (off)</string>
-    <string name="auto_delete_on_off_option">Choose an auto-delete option</string>
     <string name="auto_delete_on_off_description">Automatically delete old location data after a chosen period</string>
     
     <string name="awaiting_approval_title">Account not approved</string>
     <string name="awaiting_approval_message">The account you signed in with has not been approved to use this app. You can sign in with a different account, or contact the app administrator to get this one approved.</string>
-    <string name="awaiting_approval_retry">Sign in with another account</string>
 
     <string name="help_page_title">Help</string>
     <string name="help_hub_title">How can we help?</string>
@@ -288,8 +270,8 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="exp_overview_body">Open the side menu, from the map screen or any other screen listed in it, and choose Calculated Exposures to see which days have results.</string>
     <string name="exp_overview_b1">• Use the arrows to change month and the All / Calculated / Missing tabs to filter days.</string>
     <string name="exp_overview_b2">• Tap a Missing day to calculate it. A day with no recorded path has nothing to calculate.</string>
-    <string name="exp_compare_title">Compare Trips</string>
-    <string name="exp_compare_body">Open the side menu and choose Compare Trips to see days side by side.</string>
+    <string name="exp_compare_title">Compare Days</string>
+    <string name="exp_compare_body">Open the side menu and choose Compare Days to see days side by side.</string>
     <string name="exp_compare_b1">• Select 2 to 4 dates, from any month. Date A is the baseline the others are compared with.</string>
     <string name="exp_compare_b2">• Pick a dataset and buffer distance, or scroll to the matrix to see every calculated value together.</string>
     <string name="exp_trends_title">Weekly Exposure Trends</string>

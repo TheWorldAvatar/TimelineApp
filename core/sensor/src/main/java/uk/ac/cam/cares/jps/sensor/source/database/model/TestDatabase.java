@@ -13,7 +13,16 @@ import uk.ac.cam.cares.jps.sensor.source.database.model.dao.PressureDao;
 import uk.ac.cam.cares.jps.sensor.source.database.model.dao.RelativeHumidityDao;
 import uk.ac.cam.cares.jps.sensor.source.database.model.dao.SoundLevelDao;
 import uk.ac.cam.cares.jps.sensor.source.database.model.dao.UnsentDataDao;
-import uk.ac.cam.cares.jps.sensor.source.database.model.entity.*;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.Acceleration;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.Gravity;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.GyroData;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.LightData;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.LocationData;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.MagnetFieldStrength;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.Pressure;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.RelativeHumidity;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.SoundLevel;
+import uk.ac.cam.cares.jps.sensor.source.database.model.entity.UnsentData;
 
 /**
  * Testing database class for in memory testing.

@@ -2,9 +2,7 @@ package uk.ac.cam.cares.jps.data;
 
 import android.content.Context;
 
-import uk.ac.cam.cares.jps.login.AccountException;
 import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.login.User;
 import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 

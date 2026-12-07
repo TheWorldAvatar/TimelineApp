@@ -23,8 +23,4 @@
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
-    <style name="Description" parent="@android:style/TextAppearance">
-        <item name="android:textSize">15sp</item>
-        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
-    </style>
 </resources>

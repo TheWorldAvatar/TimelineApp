@@ -3,8 +3,8 @@ package uk.ac.cam.cares.jps.login;
 import static uk.ac.cam.cares.jps.login.AccountException.CONNECTION_ERROR;
 import static uk.ac.cam.cares.jps.login.AccountException.LOGIN_FAILURE;
 import static uk.ac.cam.cares.jps.login.AccountException.NO_UER_INFO_RETRIEVED;
-import static uk.ac.cam.cares.jps.login.AccountException.SKEW_SYSTEM_CLOCK;
 import static uk.ac.cam.cares.jps.login.AccountException.SESSION_EXPIRED;
+import static uk.ac.cam.cares.jps.login.AccountException.SKEW_SYSTEM_CLOCK;
 
 import android.content.Context;
 import android.content.Intent;
@@ -41,7 +41,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
-
 
 import javax.inject.Inject;
 

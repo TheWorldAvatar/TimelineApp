@@ -9,8 +9,8 @@ import java.time.LocalDate;
 import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
-import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
+import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.sensor.data.SensorCollectionStateManagerRepository;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 

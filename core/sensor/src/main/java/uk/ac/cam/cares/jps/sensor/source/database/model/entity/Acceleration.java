@@ -3,8 +3,8 @@ package uk.ac.cam.cares.jps.sensor.source.database.model.entity;
 import androidx.room.Entity;
 import androidx.room.Index;
 
-import org.json.JSONException;
 import org.json.JSONObject;
+
 /**
  * Represents an Acceleration sensor data entity in the database.
  * This class extends {@link BaseVector} and inherits its properties.

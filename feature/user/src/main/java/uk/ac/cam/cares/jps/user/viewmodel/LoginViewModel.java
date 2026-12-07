@@ -17,8 +17,8 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 import uk.ac.cam.cares.jps.user.R;
+import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 /**
  * ViewModel that manages login related state

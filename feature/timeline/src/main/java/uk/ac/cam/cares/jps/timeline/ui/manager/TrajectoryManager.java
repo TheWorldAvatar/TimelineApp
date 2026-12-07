@@ -23,6 +23,8 @@ import com.mapbox.bindgen.Value;
 import com.mapbox.geojson.Feature;
 import com.mapbox.geojson.Point;
 import com.mapbox.maps.CameraOptions;
+import com.mapbox.maps.CoordinateBounds;
+import com.mapbox.maps.EdgeInsets;
 import com.mapbox.maps.LayerPosition;
 import com.mapbox.maps.MapView;
 import com.mapbox.maps.QueriedFeature;
@@ -34,8 +36,6 @@ import com.mapbox.maps.Style;
 import com.mapbox.maps.plugin.animation.MapAnimationOptions;
 import com.mapbox.maps.plugin.gestures.GesturesPlugin;
 import com.mapbox.maps.plugin.gestures.GesturesUtils;
-import com.mapbox.maps.CoordinateBounds;
-import com.mapbox.maps.EdgeInsets;
 
 import org.apache.log4j.Logger;
 import org.json.JSONArray;

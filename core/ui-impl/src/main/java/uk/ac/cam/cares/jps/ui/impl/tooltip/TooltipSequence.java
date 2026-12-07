@@ -5,8 +5,6 @@ import android.view.View;
 
 import androidx.fragment.app.FragmentActivity;
 
-import javax.inject.Inject;
-
 import uk.ac.cam.cares.jps.ui.base.R;
 
 public class TooltipSequence {

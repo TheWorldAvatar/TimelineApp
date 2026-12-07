@@ -86,11 +86,13 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
         float dp = holder.itemView.getResources().getDisplayMetrics().density;
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setCornerRadius(10f * dp);
+        GradientDrawable stateBg = new GradientDrawable();
+        stateBg.setCornerRadius(8f * dp);
 
         int primaryColor = MaterialColors.getColor(
                 holder.itemView, com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
-        int outlineColor = MaterialColors.getColor(
-                holder.itemView, com.google.android.material.R.attr.colorOutline, 0xFF899295);
+        int outlineVariant = MaterialColors.getColor(
+                holder.itemView, com.google.android.material.R.attr.colorOutlineVariant, 0xFFBFC8CB);
         int surfaceVariant = MaterialColors.getColor(
                 holder.itemView, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFE5EBEE);
         int onSurface = MaterialColors.getColor(
@@ -107,6 +109,8 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
 
             holder.binding.cardPickerTrip.setStrokeColor(seriesColor);
             holder.binding.cardPickerTrip.setStrokeWidth(Math.round(2f * dp));
+            stateBg.setColor(Color.argb(28, Color.red(seriesColor), Color.green(seriesColor), Color.blue(seriesColor)));
+            holder.binding.tvSelectionState.setBackground(stateBg);
             holder.binding.tvSelectionState.setText("Selected");
             holder.binding.tvSelectionState.setTextColor(seriesColor);
             holder.itemView.setAlpha(1f);
@@ -116,8 +120,10 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
             holder.binding.tvSlotBadge.setText("–");
             holder.binding.tvSlotBadge.setTextColor(onSurfaceVariant);
 
-            holder.binding.cardPickerTrip.setStrokeColor(outlineColor);
+            holder.binding.cardPickerTrip.setStrokeColor(outlineVariant);
             holder.binding.cardPickerTrip.setStrokeWidth(Math.round(1f * dp));
+            stateBg.setColor(surfaceVariant);
+            holder.binding.tvSelectionState.setBackground(stateBg);
             holder.binding.tvSelectionState.setText("None");
             holder.binding.tvSelectionState.setTextColor(onSurfaceVariant);
             holder.itemView.setAlpha(0.6f);
@@ -127,17 +133,24 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
             holder.binding.tvSlotBadge.setText("+");
             holder.binding.tvSlotBadge.setTextColor(onSurfaceVariant);
 
-            holder.binding.cardPickerTrip.setStrokeColor(outlineColor);
+            holder.binding.cardPickerTrip.setStrokeColor(outlineVariant);
             holder.binding.cardPickerTrip.setStrokeWidth(Math.round(1f * dp));
-            holder.binding.tvSelectionState.setText(canSelectMore ? "Add" : "Max 4");
-            holder.binding.tvSelectionState.setTextColor(canSelectMore ? primaryColor : onSurfaceVariant);
+            if (canSelectMore) {
+                stateBg.setColor(Color.argb(26, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)));
+                holder.binding.tvSelectionState.setTextColor(primaryColor);
+                holder.binding.tvSelectionState.setText("Add");
+            } else {
+                stateBg.setColor(surfaceVariant);
+                holder.binding.tvSelectionState.setTextColor(onSurfaceVariant);
+                holder.binding.tvSelectionState.setText("Max 4");
+            }
+            holder.binding.tvSelectionState.setBackground(stateBg);
             holder.itemView.setAlpha(canSelectMore ? 1f : 0.5f);
         }
 
         boolean isExpanded = expandedIds.contains(trip.id);
         holder.binding.expandedCalcsContainer.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
         holder.binding.btnExpandDay.setRotation(isExpanded ? 180f : 0f);
-
         holder.binding.btnExpandDay.setOnClickListener(v -> {
             if (expandedIds.contains(trip.id)) {
                 expandedIds.remove(trip.id);
@@ -149,7 +162,6 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
                 notifyItemChanged(pos);
             }
         });
-
         if (isExpanded) {
             populateExpandedCalculations(holder.itemView.getContext(), holder.binding, trip,
                     onSurface, onSurfaceVariant, primaryColor, dp);
@@ -173,11 +185,10 @@ public class TripPickerAdapter extends RecyclerView.Adapter<TripPickerAdapter.Ho
             binding.expandedCalcsRows.addView(emptyTv);
             return;
         }
-
         for (FirstSegmentConfig cfg : trip.firstSegmentConfigs) {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, Math.round(3f * dp), 0, Math.round(3f * dp));
+            row.setPadding(0, Math.round(4f * dp), 0, Math.round(4f * dp));
 
             TextView dsTv = new TextView(ctx);
             dsTv.setLayoutParams(new LinearLayout.LayoutParams(
