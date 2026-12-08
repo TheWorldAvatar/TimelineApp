@@ -52,6 +52,20 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
         this.trajectoryRepository = routeRepository;
     }
 
+    /** Clears cached activity data for the date and re-fetches the latest trajectory from the server. */
+    public void refreshTrajectory(LocalDate date) {
+        if (date == null) return;
+        synchronized (this) {
+            if (cachedActivityTrajectory != null && date.equals(cachedActivityTrajectory.getDate())) {
+                cachedActivityTrajectory = null;
+            }
+            if (date.equals(inFlightActivityDate)) {
+                inFlightActivityDate = null;
+            }
+        }
+        getTrajectory(date);
+    }
+
     /** Loads the activity-split trajectory used for activity colouring and segment activity labels. */
     public void getActivityTrajectory(LocalDate date) {
         if (date == null) return;

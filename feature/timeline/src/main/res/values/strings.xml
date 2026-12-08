@@ -19,4 +19,6 @@
     <string name="close">Close</string>
     <string name="previous">Previous</string>
     <string name="next">Next</string>
+    <string name="collapse_exposure_summary">Collapse or expand exposure summary</string>
+    <string name="close_feature_details">Close feature details</string>
 </resources>

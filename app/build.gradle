@@ -9,7 +9,7 @@ android {
     namespace 'uk.ac.cam.cares.jps.timeline'
 
     defaultConfig {
-        applicationId "uk.ac.cam.cares.jps.timeline"
+        applicationId "uk.ac.cam.cares.jps.timeline.latest"
         versionCode 3
         versionName "3.0.0"
 

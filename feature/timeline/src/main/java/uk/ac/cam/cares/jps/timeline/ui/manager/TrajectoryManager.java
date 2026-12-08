@@ -28,6 +28,7 @@ import com.mapbox.maps.EdgeInsets;
 import com.mapbox.maps.LayerPosition;
 import com.mapbox.maps.MapView;
 import com.mapbox.maps.QueriedFeature;
+import com.mapbox.maps.QueriedRenderedFeature;
 import com.mapbox.maps.RenderedQueryGeometry;
 import com.mapbox.maps.RenderedQueryOptions;
 import com.mapbox.maps.ScreenBox;
@@ -43,18 +44,23 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
@@ -68,6 +74,8 @@ public class TrajectoryManager {
     private final TrajectoryViewModel trajectoryViewModel;
 
     private final NormalBottomSheetViewModel normalBottomSheetViewModel;
+    private final ExposureBufferViewModel exposureBufferViewModel;
+    private final ExposureFeatureInfoViewModel exposureFeatureInfoViewModel;
     private final Logger LOGGER = Logger.getLogger(TrajectoryManager.class);
     private final List<String> layerNames = new ArrayList<>();
     private final Map<String, String> activityColors = new HashMap<>();
@@ -87,8 +95,16 @@ public class TrajectoryManager {
     private final DisplayOptionsViewModel displayOptionsViewModel;
     private final MapView mapView;                   // needed by setTrajectoryVisible() outside the constructor
     private boolean trajectoryVisible = true;
+    private boolean clickListenerRegistered = false;
     private final TripAgentViewModel tripAgentViewModel;
+    private long lastHandledCompletionMs = 0L;
+    private LocalDate pendingAutoRefreshDate = null;
+    private TrajectorySegment pendingReselectSegment = null;
+    private boolean hadEmptyTrajectoryBeforeRefresh = false;
+    private boolean suppressNextSelectionCameraReset = false;
     private static final String HIGHLIGHT_SOURCE = "highlight_source";
+    private static final String BUFFER_FILL_LAYER_ID = "exposure_buffer_fill";
+    private static final String BUFFER_OUTLINE_LAYER_ID = "exposure_buffer_outline";
     private static final double ACTIVITY_FADE_OPACITY = 0.3;     // other activity segments while one is selected
     private static final double MATCH_TOLERANCE = 0.0001;         // ~11 m; activity points sit on the trips geometry
     private String activityGeojsonPainted;                        // normalised GeoJSON currently in the activity layer
@@ -106,6 +122,8 @@ public class TrajectoryManager {
     public TrajectoryManager(Fragment fragment, MapView mapView) {
         trajectoryViewModel = new ViewModelProvider(fragment).get(TrajectoryViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
+        exposureBufferViewModel = new ViewModelProvider(fragment).get(ExposureBufferViewModel.class);
+        exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
         tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
         RecordingViewModel recordingViewModel = new ViewModelProvider(fragment).get(RecordingViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
@@ -154,6 +172,15 @@ public class TrajectoryManager {
         tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(),
                 running -> displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
 
+        // Automatically refresh trajectory & dates after the calculation agent finishes running
+        tripAgentViewModel.calculationCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
+                return;
+            }
+            lastHandledCompletionMs = completion.completedAtMs;
+            handleCalculationCompleted(completion);
+        });
+
         // failures were never surfaced anywhere; show them so a failing agent call is visible
         tripAgentViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
             if (error != null) {
@@ -169,6 +196,9 @@ public class TrajectoryManager {
         // start from whatever was already chosen (the ViewModel outlives this manager)
         colorMode = toColorMode(displayOptionsViewModel.getTrajectoryView());
         updateModeUi();
+
+        // Register click listener and selection observer once for the view lifecycle
+        addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
 
         // activity-split data arrives separately, only when Activity mode needs it
         trajectoryViewModel.activityTrajectory.observe(fragment.getViewLifecycleOwner(), data -> {
@@ -208,24 +238,89 @@ public class TrajectoryManager {
         });
 
         trajectoryViewModel.trajectory.observe(fragment.getViewLifecycleOwner(), trajectoryByDate -> {
-            trajectoryViewModel.removeAllClicked();
-            if (!trajectoryByDate.getDate().equals(normalBottomSheetViewModel.selectedDate.getValue())) {
+            LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+            if (!trajectoryByDate.getDate().equals(selectedDate)) {
+                trajectoryViewModel.removeAllClicked();
                 trajectoryViewModel.setFetching(true);
                 return;
             }
+
+            boolean isAutoRefresh = pendingAutoRefreshDate != null
+                    && pendingAutoRefreshDate.equals(trajectoryByDate.getDate());
+            TrajectorySegment reselectCandidate = isAutoRefresh ? pendingReselectSegment : null;
+            boolean wasEmptyBeforeRefresh = hadEmptyTrajectoryBeforeRefresh;
+            pendingAutoRefreshDate = null;
+            pendingReselectSegment = null;
+            hadEmptyTrajectoryBeforeRefresh = false;
+
+            boolean willReselect = false;
+            if (reselectCandidate != null) {
+                for (TrajectorySegment seg : trajectoryByDate.getTrajectorySegments()) {
+                    if (seg.getId() == reselectCandidate.getId()
+                            && Objects.equals(seg.getSessionId(), reselectCandidate.getSessionId())) {
+                        willReselect = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!willReselect) {
+                trajectoryViewModel.removeAllClicked();
+            }
+
             currentTrajectory = trajectoryByDate;
             activityTrajectory = null;
             activityFetchDate = null;
 
+            final boolean keepSelection = willReselect;
             mapView.getMapboxMap().getStyle(style -> {
                 paintCurrentTrajectory(style);
-                if (!trajectoryByDate.getTrajectoryStr().isEmpty()) {
-                    addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
+                if (keepSelection) {
+                    applySelection(style, trajectoryViewModel.clickedSegment.getValue());
                 }
             });
 
-            resetCameraCentre(mapView, trajectoryByDate);
+            if (willReselect) {
+                suppressNextSelectionCameraReset = true;
+                trajectoryViewModel.setClickedSegment(reselectCandidate.getId(), reselectCandidate.getSessionId());
+            } else if (!isAutoRefresh || wasEmptyBeforeRefresh) {
+                resetCameraCentre(mapView, trajectoryByDate);
+            }
         });
+    }
+
+    private void handleCalculationCompleted(TripAgentViewModel.CalculationCompletion completion) {
+        LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
+        if (targetDate == null) {
+            return;
+        }
+
+        // Invalidate cached per-segment exposure metrics so fresh scores load when tapped or viewed
+        if (completion.exposureUpdated && currentTrajectory != null
+                && targetDate.equals(currentTrajectory.getDate())) {
+            for (TrajectorySegment seg : currentTrajectory.getTrajectorySegments()) {
+                exposureFeatureInfoViewModel.invalidateTimelineResults(seg.getStartTime(), seg.getEndTime());
+            }
+        }
+        TrajectorySegment currentlyClicked = trajectoryViewModel.clickedSegment.getValue();
+        if (completion.exposureUpdated && currentlyClicked != null) {
+            exposureFeatureInfoViewModel.invalidateTimelineResults(
+                    currentlyClicked.getStartTime(), currentlyClicked.getEndTime());
+        }
+
+        normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
+
+        if (targetDate.equals(selectedDate)) {
+            pendingAutoRefreshDate = targetDate;
+            pendingReselectSegment = currentlyClicked;
+            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
+                    || currentTrajectory.getTrajectoryStr() == null
+                    || currentTrajectory.getTrajectoryStr().isEmpty();
+            activityTrajectory = null;
+            activityFetchDate = null;
+            trajectoryViewModel.refreshTrajectory(targetDate);
+        }
     }
 
     private void setupLegendToggle() {
@@ -373,6 +468,9 @@ public class TrajectoryManager {
     }
 
     private void applyTrajectoryVisibility(Style style) {
+        if (style == null) {
+            return;
+        }
         String visibility = trajectoryVisible ? "visible" : "none";
         if (layerId != null && style.styleLayerExists(layerId)) {
             style.setStyleLayerProperty(layerId, "visibility", Value.valueOf(visibility));
@@ -380,6 +478,12 @@ public class TrajectoryManager {
         // The yellow highlight of a clicked segment is a separate layer, hide it too.
         if (style.styleLayerExists("highlight_layer")) {
             style.setStyleLayerProperty("highlight_layer", "visibility", Value.valueOf(visibility));
+        }
+        if (style.styleLayerExists(BUFFER_FILL_LAYER_ID)) {
+            style.setStyleLayerProperty(BUFFER_FILL_LAYER_ID, "visibility", Value.valueOf(visibility));
+        }
+        if (style.styleLayerExists(BUFFER_OUTLINE_LAYER_ID)) {
+            style.setStyleLayerProperty(BUFFER_OUTLINE_LAYER_ID, "visibility", Value.valueOf(visibility));
         }
     }
 
@@ -391,31 +495,98 @@ public class TrajectoryManager {
     }
 
     /**
-     * Adds a click listener to detect which trajectory segment was clicked.
+     * Adds a click listener to detect dataset markers/polygons and trajectory segments.
      */
     private void addTrajectoryClickListener(MapView mapView, String selectedColor, LifecycleOwner lifecycleOwner) {
+        if (clickListenerRegistered) {
+            return;
+        }
+        clickListenerRegistered = true;
+
         GesturesPlugin gesturesPlugin = GesturesUtils.getGestures(mapView);
 
         gesturesPlugin.addOnMapClickListener(point -> {
-
             Log.d("TrajectoryClick", "Map clicked at: " + point.longitude() + ", " + point.latitude());
 
+            Set<String> queryLayers = new LinkedHashSet<>();
+            List<String> datasetLayers = exposureBufferViewModel.getTappableDatasetLayersValue();
+            if (datasetLayers != null) {
+                queryLayers.addAll(datasetLayers);
+            }
+            if (this.layerId != null && !this.layerId.isEmpty()
+                    && currentTrajectory != null
+                    && !currentTrajectory.getTrajectoryStr().isEmpty()) {
+                queryLayers.add(this.layerId);
+            }
+
+            if (queryLayers.isEmpty()) {
+                if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                    exposureBufferViewModel.clearTappedFeature();
+                } else {
+                    trajectoryViewModel.setClickedSegment(null, null);
+                }
+                return true;
+            }
+
+            float density = mapView.getResources().getDisplayMetrics().density;
+            double hitHalfSize = Math.max(20.0, 18.0 * density);
             ScreenCoordinate screenPoint = mapView.getMapboxMap().pixelForCoordinate(point);
             ScreenBox screenBox = new ScreenBox(
-                    new ScreenCoordinate(screenPoint.getX() - 20, screenPoint.getY() - 20),
-                    new ScreenCoordinate(screenPoint.getX() + 20, screenPoint.getY() + 20)
+                    new ScreenCoordinate(screenPoint.getX() - hitHalfSize, screenPoint.getY() - hitHalfSize),
+                    new ScreenCoordinate(screenPoint.getX() + hitHalfSize, screenPoint.getY() + hitHalfSize)
             );
 
             mapView.getMapboxMap().queryRenderedFeatures(
                     new RenderedQueryGeometry(screenBox),
-                    new RenderedQueryOptions(List.of(this.layerId), null),
+                    new RenderedQueryOptions(new ArrayList<>(queryLayers), null),
                     result -> {
-                        if (result.getValue() != null && !result.getValue().isEmpty()) {
-                            QueriedFeature clickedFeature = result.getValue().get(0).getQueriedFeature();
-                            Feature feature = clickedFeature.getFeature();
+                        List<QueriedRenderedFeature> hits = result.getValue();
+                        if (hits == null || hits.isEmpty()) {
+                            if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                                exposureBufferViewModel.clearTappedFeature();
+                            } else {
+                                trajectoryViewModel.setClickedSegment(null, null);
+                            }
+                            return;
+                        }
 
+                        Feature pointDatasetHit = null;
+                        Feature polygonDatasetHit = null;
+                        Feature trajectoryHit = null;
+
+                        for (QueriedRenderedFeature queriedRenderedFeature : hits) {
+                            QueriedFeature queriedFeature = queriedRenderedFeature.getQueriedFeature();
+                            Feature candidate = queriedFeature != null ? queriedFeature.getFeature() : null;
+                            if (candidate == null) {
+                                continue;
+                            }
+
+                            if (candidate.hasProperty("_dataset_id") && candidate.hasProperty("_feature_idx")) {
+                                String geomKind = readStringProperty(candidate, "_geom_kind");
+                                if ("point".equalsIgnoreCase(geomKind)) {
+                                    if (pointDatasetHit == null) {
+                                        pointDatasetHit = candidate;
+                                    }
+                                } else if (polygonDatasetHit == null) {
+                                    polygonDatasetHit = candidate;
+                                }
+                            } else if (trajectoryHit == null) {
+                                trajectoryHit = candidate;
+                            }
+                        }
+
+                        // Priority 1: dataset point markers (keeps the active trip segment & buffer selected)
+                        if (pointDatasetHit != null && dispatchDatasetHit(pointDatasetHit)) {
+                            return;
+                        }
+
+                        // Priority 2: trajectory segments (so lines passing through polygons remain selectable)
+                        if (trajectoryHit != null
+                                && currentTrajectory != null
+                                && !currentTrajectory.getTrajectoryStr().isEmpty()) {
+                            exposureBufferViewModel.clearTappedFeature();
                             if (paintedActivity) {
-                                TrajectorySegment tripSegment = resolveTripSegment(feature, point);
+                                TrajectorySegment tripSegment = resolveTripSegment(trajectoryHit, point);
                                 if (tripSegment != null) {
                                     trajectoryViewModel.setClickedSegment(tripSegment.getId(), tripSegment.getSessionId());
                                 } else {
@@ -424,14 +595,24 @@ public class TrajectoryManager {
                                 return;
                             }
 
-                            Integer segmentId = feature.hasProperty("id") ? feature.getNumberProperty("id").intValue() : null;
-                            String sessionId = feature.hasProperty("session_id") ? feature.getStringProperty("session_id") : null;
-
+                            Integer segmentId = readIntProperty(trajectoryHit, "id");
+                            String sessionId = readStringProperty(trajectoryHit, "session_id");
                             if (segmentId != null && sessionId != null) {
                                 trajectoryViewModel.setClickedSegment(segmentId, sessionId);
                             } else {
                                 trajectoryViewModel.setClickedSegment(null, null);
                             }
+                            return;
+                        }
+
+                        // Priority 3: dataset polygon layers (e.g. dengue clusters)
+                        if (polygonDatasetHit != null && dispatchDatasetHit(polygonDatasetHit)) {
+                            return;
+                        }
+
+                        // Fallback: treat as empty map tap
+                        if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                            exposureBufferViewModel.clearTappedFeature();
                         } else {
                             trajectoryViewModel.setClickedSegment(null, null);
                         }
@@ -444,9 +625,50 @@ public class TrajectoryManager {
         trajectoryViewModel.clickedSegment.observe(lifecycleOwner, clickedSegment -> {
             applySelection(mapView.getMapboxMap().getStyle(), clickedSegment);
             if (clickedSegment != null) {
-                resetCameraCentre(mapView, clickedSegment.getBbox());
+                if (suppressNextSelectionCameraReset) {
+                    suppressNextSelectionCameraReset = false;
+                } else {
+                    resetCameraCentre(mapView, clickedSegment.getBbox());
+                }
+            } else {
+                suppressNextSelectionCameraReset = false;
             }
         });
+    }
+
+    private boolean dispatchDatasetHit(Feature feature) {
+        String datasetId = readStringProperty(feature, "_dataset_id");
+        Integer featureIdx = readIntProperty(feature, "_feature_idx");
+        if (datasetId != null && featureIdx != null) {
+            exposureBufferViewModel.requestFeatureInspection(datasetId, featureIdx);
+            return true;
+        }
+        return false;
+    }
+
+    private Integer readIntProperty(Feature feature, String key) {
+        try {
+            if (feature.hasProperty(key)) {
+                Number num = feature.getNumberProperty(key);
+                if (num != null) {
+                    return num.intValue();
+                }
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("Property " + key + " is not an int on the tapped feature");
+        }
+        return null;
+    }
+
+    private String readStringProperty(Feature feature, String key) {
+        try {
+            if (feature.hasProperty(key)) {
+                return feature.getStringProperty(key);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("Property " + key + " is not a string on the tapped feature");
+        }
+        return null;
     }
 
     /** Shows the selection on the map, in whichever layer (trips or activity) is currently painted. */
@@ -1179,7 +1401,7 @@ public class TrajectoryManager {
                     mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
                         plugin.flyTo(new CameraOptions.Builder()
                                         .center(Point.fromLngLat(minLng, minLat))
-                                        .zoom(15.5)
+                                        .zoom(14.8)
                                         .build(),
                                 new MapAnimationOptions.Builder().duration(1500).build(),
                                 null);
@@ -1206,7 +1428,7 @@ public class TrajectoryManager {
                         padding,
                         0.0,   // bearing
                         0.0,   // pitch
-                        16.0,  // maxZoom cap so short segments don't over-zoom
+                        15.2,  // maxZoom cap so short segments + 400m buffer stay readable on mobile
                         null
                 );
 

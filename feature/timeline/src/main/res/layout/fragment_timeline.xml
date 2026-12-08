@@ -51,7 +51,6 @@
             android:orientation="vertical"
             android:padding="14dp">
 
-            <!-- Header: Mode Badge + Title/Time/Distance + Close -->
             <androidx.appcompat.widget.LinearLayoutCompat
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -70,7 +69,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
-                    android:layout_marginEnd="8dp"
+                    android:layout_marginEnd="6dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -110,6 +109,18 @@
                 </LinearLayout>
 
                 <ImageButton
+                    android:id="@+id/trip_detail_collapse_bt"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/collapse_exposure_summary"
+                    android:padding="6dp"
+                    android:rotation="180"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/baseline_arrow_drop_down_24"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <ImageButton
                     android:id="@+id/trip_detail_close_bt"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
@@ -121,227 +132,244 @@
                     app:tint="?attr/colorOnSurfaceVariant" />
             </androidx.appcompat.widget.LinearLayoutCompat>
 
-            <com.google.android.material.progressindicator.LinearProgressIndicator
-                android:id="@+id/trip_detail_progress"
+            <androidx.appcompat.widget.LinearLayoutCompat
+                android:id="@+id/trip_detail_body_container"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:indeterminate="true"
-                android:visibility="gone"
-                app:indicatorColor="?attr/colorPrimary"
-                app:trackColor="?attr/colorSurfaceVariant"
-                app:trackCornerRadius="4dp"
-                app:trackThickness="3dp" />
+                android:orientation="vertical">
 
-            <!-- Direct Dataset Switcher Chips -->
-            <HorizontalScrollView
-                android:id="@+id/trip_detail_dataset_scroll"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:scrollbars="none"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:id="@+id/trip_detail_dataset_chips"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal" />
-            </HorizontalScrollView>
-
-            <!-- Metrics & Buffers Table Card (Pinned Buffer + Horizontal Calc Scroll) -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                app:cardBackgroundColor="?attr/colorSurface"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
+                <com.google.android.material.progressindicator.LinearProgressIndicator
+                    android:id="@+id/trip_detail_progress"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:layout_marginTop="8dp"
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    app:indicatorColor="?attr/colorPrimary"
+                    app:trackColor="?attr/colorSurfaceVariant"
+                    app:trackCornerRadius="4dp"
+                    app:trackThickness="3dp" />
+
+                <HorizontalScrollView
+                    android:id="@+id/trip_detail_dataset_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:scrollbars="none"
+                    android:visibility="gone">
 
                     <LinearLayout
-                        android:id="@+id/trip_detail_table_header_group"
+                        android:id="@+id/trip_detail_dataset_chips"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <TextView
+                    android:id="@+id/trip_detail_buffer_status_tv"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="?attr/colorPrimary"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="?attr/colorSurface"
+                    app:cardCornerRadius="14dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="?attr/colorSurfaceVariant"
-                        android:orientation="vertical"
-                        android:visibility="gone">
+                        android:orientation="vertical">
 
                         <LinearLayout
+                            android:id="@+id/trip_detail_table_header_group"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:minHeight="40dp"
-                            android:orientation="horizontal">
+                            android:background="?attr/colorSurfaceVariant"
+                            android:orientation="vertical"
+                            android:visibility="gone">
 
                             <LinearLayout
-                                android:id="@+id/trip_detail_buffer_header"
-                                android:layout_width="82dp"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical|start"
-                                android:orientation="vertical"
-                                android:paddingHorizontal="10dp"
-                                android:paddingVertical="7dp" />
-
-                            <View
-                                android:layout_width="1dp"
-                                android:layout_height="match_parent"
-                                android:background="?attr/colorOutlineVariant" />
-
-                            <HorizontalScrollView
-                                android:id="@+id/trip_detail_calc_header_scroll"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:fadingEdgeLength="16dp"
-                                android:fillViewport="true"
-                                android:overScrollMode="never"
-                                android:requiresFadingEdge="horizontal"
-                                android:scrollbars="none">
-
-                                <LinearLayout
-                                    android:id="@+id/trip_detail_table_header"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:gravity="center_vertical"
-                                    android:orientation="horizontal"
-                                    android:paddingVertical="7dp" />
-                            </HorizontalScrollView>
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="match_parent"
-                            android:layout_height="1dp"
-                            android:background="?attr/colorOutlineVariant" />
-                    </LinearLayout>
-
-                    <androidx.core.widget.NestedScrollView
-                        android:id="@+id/trip_detail_scroll"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:fadeScrollbars="false"
-                        android:fillViewport="false"
-                        android:overScrollMode="never"
-                        android:scrollbars="vertical">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/trip_detail_distance_tv"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:paddingHorizontal="14dp"
-                                android:paddingVertical="18dp"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12.5sp" />
-
-                            <LinearLayout
-                                android:id="@+id/trip_detail_table_body"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:orientation="horizontal"
-                                android:visibility="gone">
+                                android:gravity="center_vertical"
+                                android:minHeight="40dp"
+                                android:orientation="horizontal">
 
                                 <LinearLayout
-                                    android:id="@+id/trip_detail_buffer_column"
+                                    android:id="@+id/trip_detail_buffer_header"
                                     android:layout_width="82dp"
                                     android:layout_height="wrap_content"
-                                    android:orientation="vertical" />
+                                    android:gravity="center_vertical|start"
+                                    android:orientation="vertical"
+                                    android:paddingHorizontal="10dp"
+                                    android:paddingVertical="7dp" />
 
                                 <View
-                                    android:id="@+id/trip_detail_body_divider"
                                     android:layout_width="1dp"
-                                    android:layout_height="wrap_content"
+                                    android:layout_height="match_parent"
                                     android:background="?attr/colorOutlineVariant" />
 
                                 <HorizontalScrollView
-                                    android:id="@+id/trip_detail_calc_rows_scroll"
+                                    android:id="@+id/trip_detail_calc_header_scroll"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:fadeScrollbars="false"
                                     android:fadingEdgeLength="16dp"
                                     android:fillViewport="true"
                                     android:overScrollMode="never"
                                     android:requiresFadingEdge="horizontal"
-                                    android:scrollbars="horizontal">
+                                    android:scrollbars="none">
 
                                     <LinearLayout
-                                        android:id="@+id/trip_detail_table_rows"
+                                        android:id="@+id/trip_detail_table_header"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:orientation="vertical" />
+                                        android:gravity="center_vertical"
+                                        android:orientation="horizontal"
+                                        android:paddingVertical="7dp" />
                                 </HorizontalScrollView>
                             </LinearLayout>
+
+                            <View
+                                android:layout_width="match_parent"
+                                android:layout_height="1dp"
+                                android:background="?attr/colorOutlineVariant" />
                         </LinearLayout>
-                    </androidx.core.widget.NestedScrollView>
+
+                        <androidx.core.widget.NestedScrollView
+                            android:id="@+id/trip_detail_scroll"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:fadeScrollbars="false"
+                            android:fillViewport="false"
+                            android:overScrollMode="never"
+                            android:scrollbars="vertical">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/trip_detail_distance_tv"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center"
+                                    android:paddingHorizontal="14dp"
+                                    android:paddingVertical="18dp"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="12.5sp" />
+
+                                <LinearLayout
+                                    android:id="@+id/trip_detail_table_body"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:orientation="horizontal"
+                                    android:visibility="gone">
+
+                                    <LinearLayout
+                                        android:id="@+id/trip_detail_buffer_column"
+                                        android:layout_width="82dp"
+                                        android:layout_height="wrap_content"
+                                        android:orientation="vertical" />
+
+                                    <View
+                                        android:id="@+id/trip_detail_body_divider"
+                                        android:layout_width="1dp"
+                                        android:layout_height="wrap_content"
+                                        android:background="?attr/colorOutlineVariant" />
+
+                                    <HorizontalScrollView
+                                        android:id="@+id/trip_detail_calc_rows_scroll"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:fadeScrollbars="false"
+                                        android:fadingEdgeLength="16dp"
+                                        android:fillViewport="true"
+                                        android:overScrollMode="never"
+                                        android:requiresFadingEdge="horizontal"
+                                        android:scrollbars="horizontal">
+
+                                        <LinearLayout
+                                            android:id="@+id/trip_detail_table_rows"
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:orientation="vertical" />
+                                    </HorizontalScrollView>
+                                </LinearLayout>
+                            </LinearLayout>
+                        </androidx.core.widget.NestedScrollView>
+
+                        <TextView
+                            android:id="@+id/trip_detail_calc_scroll_hint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/colorSurfaceVariant"
+                            android:gravity="center"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="10.5sp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/trip_detail_footer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/trip_detail_prev_bt"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_circle_outline_button"
+                        android:contentDescription="@string/previous"
+                        android:padding="8dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_chevron_left_24"
+                        app:tint="?attr/colorOnSurface" />
 
                     <TextView
-                        android:id="@+id/trip_detail_calc_scroll_hint"
-                        android:layout_width="match_parent"
+                        android:id="@+id/trip_detail_page_indicator_tv"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:background="?attr/colorSurfaceVariant"
+                        android:layout_weight="1"
+                        android:fontFeatureSettings="tnum"
                         android:gravity="center"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="4dp"
+                        android:paddingHorizontal="8dp"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="10.5sp"
-                        android:visibility="gone" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
 
-            <!-- Compact Dataset Stepper Footer -->
-            <androidx.appcompat.widget.LinearLayoutCompat
-                android:id="@+id/trip_detail_footer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/trip_detail_prev_bt"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:background="@drawable/bg_circle_outline_button"
-                    android:contentDescription="@string/previous"
-                    android:padding="8dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_chevron_left_24"
-                    app:tint="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/trip_detail_page_indicator_tv"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFeatureSettings="tnum"
-                    android:gravity="center"
-                    android:paddingHorizontal="8dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
-
-                <ImageButton
-                    android:id="@+id/trip_detail_next_bt"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:background="@drawable/bg_circle_outline_button"
-                    android:contentDescription="@string/next"
-                    android:padding="8dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_chevron_right_24"
-                    app:tint="?attr/colorOnSurface" />
+                    <ImageButton
+                        android:id="@+id/trip_detail_next_bt"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_circle_outline_button"
+                        android:contentDescription="@string/next"
+                        android:padding="8dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_chevron_right_24"
+                        app:tint="?attr/colorOnSurface" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
             </androidx.appcompat.widget.LinearLayoutCompat>
         </androidx.appcompat.widget.LinearLayoutCompat>
     </com.google.android.material.card.MaterialCardView>
@@ -421,7 +449,6 @@
                 android:paddingBottom="8dp">
 
                 <LinearLayout
-                    android:id="@+id/legend_line_1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
@@ -577,8 +604,6 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Legend for the exposure datasets drawn on the map. Hidden until "Show dataset" is on; DatasetLayerManager
-         fills the rows and stacks this card just above the modes legend (legend_card). -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/dataset_legend_card"
         android:layout_width="wrap_content"
@@ -734,5 +759,125 @@
         app:iconTint="@android:color/white"
         app:layout_anchor="@id/bottom_sheet_container"
         app:layout_anchorGravity="top|end" />
+
+    <!-- Non-modal Dataset Feature Inspector Card -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/dataset_feature_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginBottom="14dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        app:cardBackgroundColor="?attr/colorSurface"
+        app:cardCornerRadius="18dp"
+        app:cardElevation="12dp"
+        app:strokeColor="?attr/colorOutlineVariant"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/feature_card_swatch"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/legend_swatch_shape" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/feature_card_dataset_tv"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/feature_card_title_tv"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/feature_card_close_bt"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/close_feature_details"
+                    android:padding="6dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/feature_card_buffer_banner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="8dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/feature_card_buffer_badge_tv"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/feature_card_buffer_sub_tv"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <androidx.core.widget.NestedScrollView
+                android:id="@+id/feature_card_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:overScrollMode="never"
+                android:scrollbars="vertical">
+
+                <LinearLayout
+                    android:id="@+id/feature_card_attributes_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </androidx.core.widget.NestedScrollView>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

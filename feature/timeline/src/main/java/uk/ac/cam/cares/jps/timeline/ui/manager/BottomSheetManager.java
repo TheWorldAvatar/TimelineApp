@@ -39,6 +39,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -48,10 +49,14 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import uk.ac.cam.cares.jps.login.AccountException;
+import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
+import uk.ac.cam.cares.jps.model.ExposureDataset;
+import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
 import uk.ac.cam.cares.jps.sensor.source.state.SensorCollectionStateException;
 import uk.ac.cam.cares.jps.timeline.model.bottomsheet.ActivitySummary;
 import uk.ac.cam.cares.jps.timeline.model.bottomsheet.Session;
@@ -61,11 +66,14 @@ import uk.ac.cam.cares.jps.timeline.ui.bottomsheet.ErrorBottomSheet;
 import uk.ac.cam.cares.jps.timeline.ui.bottomsheet.NormalBottomSheet;
 import uk.ac.cam.cares.jps.timeline.ui.datepicker.GreyOutDecorator;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ConnectionViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.UserPhoneViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
+import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 
 /**
  * A UI manager that manages bottom sheets on screen and switches between them based on state.
@@ -76,6 +84,9 @@ public class BottomSheetManager {
     private final UserPhoneViewModel userPhoneViewModel;
     private final NormalBottomSheetViewModel normalBottomSheetViewModel;
     private final ExposureFeatureInfoViewModel exposureFeatureInfoViewModel;
+    private final ExposureBufferViewModel exposureBufferViewModel;
+    private final TripAgentViewModel tripAgentViewModel;
+    private final AppPreferenceViewModel appPreferenceViewModel;
 
     private final Logger LOGGER = Logger.getLogger(BottomSheetManager.class);
     private final FragmentManager fragmentManager;
@@ -99,9 +110,12 @@ public class BottomSheetManager {
     private final TextView tripDetailEyebrowTv;
     private final TextView tripDetailIdTv;
     private final TextView tripDetailSegmentMetaTv;
+    private final ImageButton tripDetailCollapseBt;
+    private final View tripDetailBodyContainer;
     private final View tripDetailProgress;
     private final HorizontalScrollView tripDetailDatasetScroll;
     private final LinearLayout tripDetailDatasetChips;
+    private final TextView tripDetailBufferStatusTv;
     private final TextView tripDetailDistanceTv;
     private final View tripDetailTableHeaderGroup;
     private final LinearLayout tripDetailBufferHeader;
@@ -125,6 +139,9 @@ public class BottomSheetManager {
     /** True while a (re)fetch for pendingSegment is running; cached results may be on screen meanwhile. */
     private boolean refreshing;
     private boolean syncingHorizontalScroll = false;
+    private boolean tripDetailCollapsed = false;
+    private Double activeBufferMeters = null;
+    private long lastHandledCompletionMs = 0L;
 
     private static final Pattern DISTANCE_KEY_PATTERN =
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)?", Pattern.CASE_INSENSITIVE);
@@ -160,6 +177,13 @@ public class BottomSheetManager {
         userPhoneViewModel = new ViewModelProvider(fragment).get(UserPhoneViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
+        exposureBufferViewModel = new ViewModelProvider(fragment).get(ExposureBufferViewModel.class);
+        tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
+        appPreferenceViewModel = new ViewModelProvider(fragment.requireActivity()).get(AppPreferenceViewModel.class);
+
+        if (appPreferenceViewModel.getAvailableDatasets().getValue() == null) {
+            appPreferenceViewModel.loadAvailableDatasets();
+        }
 
         lifecycleOwner = fragment.getViewLifecycleOwner();
         context = fragment.requireContext();
@@ -179,12 +203,18 @@ public class BottomSheetManager {
         tripDetailEyebrowTv = rootView.findViewById(R.id.trip_detail_eyebrow_tv);
         tripDetailIdTv = rootView.findViewById(R.id.trip_detail_id_tv);
         tripDetailSegmentMetaTv = rootView.findViewById(R.id.trip_detail_segment_meta_tv);
+        tripDetailCollapseBt = tripDetailBubble.findViewById(R.id.trip_detail_collapse_bt);
+        tripDetailBodyContainer = tripDetailBubble.findViewById(R.id.trip_detail_body_container);
         tripDetailProgress = rootView.findViewById(R.id.trip_detail_progress);
         tripDetailDatasetScroll = rootView.findViewById(R.id.trip_detail_dataset_scroll);
         tripDetailDatasetChips = rootView.findViewById(R.id.trip_detail_dataset_chips);
+        tripDetailBufferStatusTv = rootView.findViewById(R.id.trip_detail_buffer_status_tv);
         tripDetailDistanceTv = rootView.findViewById(R.id.trip_detail_distance_tv);
         tripDetailBubble.findViewById(R.id.trip_detail_close_bt)
                 .setOnClickListener(v -> trajectoryViewModel.removeAllClicked());
+        if (tripDetailCollapseBt != null) {
+            tripDetailCollapseBt.setOnClickListener(v -> setTripDetailCollapsed(!tripDetailCollapsed, true));
+        }
         tripDetailScroll = tripDetailBubble.findViewById(R.id.trip_detail_scroll);
 
         tripDetailTableHeaderGroup = tripDetailBubble.findViewById(R.id.trip_detail_table_header_group);
@@ -208,6 +238,24 @@ public class BottomSheetManager {
         setupSyncedHorizontalScroll();
         setupBottomSheetBehavior();
         initBottomSheet();
+    }
+
+    private void setTripDetailCollapsed(boolean collapsed, boolean animate) {
+        tripDetailCollapsed = collapsed;
+        if (tripDetailBodyContainer != null) {
+            tripDetailBodyContainer.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        }
+        if (tripDetailCollapseBt != null) {
+            float targetRotation = collapsed ? 0f : 180f;
+            if (animate) {
+                tripDetailCollapseBt.animate()
+                        .rotation(targetRotation)
+                        .setDuration(150)
+                        .start();
+            } else {
+                tripDetailCollapseBt.setRotation(targetRotation);
+            }
+        }
     }
 
     private void setupSyncedHorizontalScroll() {
@@ -249,6 +297,9 @@ public class BottomSheetManager {
     }
 
     private void setFloatingControlsAlpha(float alpha) {
+        if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+            return;
+        }
         int visibility = alpha <= 0.02f ? View.INVISIBLE : View.VISIBLE;
         if (legendCard != null) {
             legendCard.setAlpha(alpha);
@@ -368,6 +419,35 @@ public class BottomSheetManager {
                 // Deliberately NOT clearing resultPages: if cached results are showing, keep them rather than
                 // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
                 showCurrentPage();
+            }
+        });
+
+        tripAgentViewModel.calculationCompleted.observe(lifecycleOwner, completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
+                return;
+            }
+            lastHandledCompletionMs = completion.completedAtMs;
+            if (!completion.exposureUpdated || pendingSegment == null) {
+                return;
+            }
+            LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+            if (completion.date == null || completion.date.equals(selectedDate)) {
+                refreshing = true;
+                if (tripDetailProgress != null) {
+                    tripDetailProgress.setVisibility(View.VISIBLE);
+                }
+                exposureFeatureInfoViewModel.invalidateTimelineResults(
+                        pendingSegment.getStartTime(), pendingSegment.getEndTime());
+                exposureFeatureInfoViewModel.getTimelineResults(
+                        pendingSegment.getStartTime(), pendingSegment.getEndTime());
+            }
+        });
+
+        exposureBufferViewModel.inspectionState.observe(lifecycleOwner, state -> updateBufferStatusBanner());
+        exposureBufferViewModel.matchedFeatureCount.observe(lifecycleOwner, count -> updateBufferStatusBanner());
+        appPreferenceViewModel.getAvailableDatasets().observe(lifecycleOwner, datasets -> {
+            if (pendingSegment != null && !resultPages.isEmpty()) {
+                syncBufferInspectionFromCurrentPage();
             }
         });
     }
@@ -531,16 +611,20 @@ public class BottomSheetManager {
             tripDetailTableBody.setVisibility(View.GONE);
             tripDetailCalcScrollHint.setVisibility(View.GONE);
             if (tripDetailFooter != null) tripDetailFooter.setVisibility(View.GONE);
+            if (tripDetailBufferStatusTv != null) tripDetailBufferStatusTv.setVisibility(View.GONE);
             tripDetailDistanceTv.setVisibility(View.VISIBLE);
             tripDetailDistanceTv.setText(refreshing
                     ? "Fetching exposure metrics for this segment…"
                     : "No calculated exposure data for this segment");
             tripDetailPageIndicatorTv.setText("");
             updateScrollHeightForRowCount(0);
+            exposureBufferViewModel.setInspectionTarget(null, null, null);
             return;
         }
 
         ResultPage page = resultPages.get(currentPageIndex);
+        activeBufferMeters = resolveActiveBufferForPage(page);
+
         tripDetailDistanceTv.setVisibility(View.GONE);
         tripDetailTableHeaderGroup.setVisibility(View.VISIBLE);
         tripDetailTableBody.setVisibility(View.VISIBLE);
@@ -558,6 +642,10 @@ public class BottomSheetManager {
                 tripDetailBubble, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
         int primary = MaterialColors.getColor(
                 tripDetailBubble, com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int primaryContainer = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFB0ECFF);
+        int onPrimaryContainer = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF001F27);
 
         int colCount = page.calcNames.size();
         int viewportWidth = tripDetailCalcRowsScroll.getWidth();
@@ -611,10 +699,24 @@ public class BottomSheetManager {
 
         for (int r = 0; r < rowCount; r++) {
             boolean isOddRow = (r % 2 == 1);
-            String bufferLabel = formatBufferLabel(page.distances.get(r));
+            String rawDistanceKey = page.distances.get(r);
+            String bufferLabel = formatBufferLabel(rawDistanceKey);
+            Double rowBufferMeters = parseNumericBufferMeters(rawDistanceKey);
+            boolean isSelected = rowBufferMeters != null && activeBufferMeters != null
+                    && Math.abs(rowBufferMeters - activeBufferMeters) < 1e-3;
+
             tripDetailBufferColumn.addView(makeBufferRowCell(
-                    bufferLabel, rowHeight, isOddRow ? zebraColor : Color.TRANSPARENT,
-                    onSurface, onSurfaceVariant, surfaceVariant));
+                    bufferLabel,
+                    rowBufferMeters,
+                    isSelected,
+                    rowHeight,
+                    isOddRow ? zebraColor : Color.TRANSPARENT,
+                    primary,
+                    primaryContainer,
+                    onPrimaryContainer,
+                    onSurface,
+                    onSurfaceVariant,
+                    surfaceVariant));
 
             LinearLayout row = new LinearLayout(context);
             row.setLayoutParams(new LinearLayout.LayoutParams(
@@ -653,6 +755,122 @@ public class BottomSheetManager {
         tripDetailPageIndicatorTv.setText(String.format(Locale.getDefault(),
                 "%d / %d datasets · Tap chip or arrows",
                 currentPageIndex + 1, resultPages.size()));
+
+        syncBufferInspectionFromCurrentPage();
+    }
+
+    private Double parseNumericBufferMeters(String distanceKey) {
+        if (distanceKey == null || !STRICT_DISTANCE_KEY.matcher(distanceKey).matches()) {
+            return null;
+        }
+        double meters = distanceInMetres(distanceKey);
+        return (meters > 0 && meters < Double.MAX_VALUE) ? meters : null;
+    }
+
+    private Double resolveActiveBufferForPage(ResultPage page) {
+        if (page == null || page.distances.isEmpty()) {
+            return null;
+        }
+        Double lastNumeric = null;
+        for (String distKey : page.distances) {
+            Double meters = parseNumericBufferMeters(distKey);
+            if (meters == null) continue;
+            if (activeBufferMeters != null && Math.abs(meters - activeBufferMeters) < 1e-3) {
+                return meters;
+            }
+            lastNumeric = meters;
+        }
+        return lastNumeric;
+    }
+
+    private void syncBufferInspectionFromCurrentPage() {
+        if (resultPages.isEmpty() || pendingSegment == null) {
+            exposureBufferViewModel.setInspectionTarget(null, null, null);
+            return;
+        }
+        ResultPage page = resultPages.get(Math.min(currentPageIndex, resultPages.size() - 1));
+        String datasetId = resolveDatasetId(page.dataset);
+        exposureBufferViewModel.setInspectionTarget(page.dataset, datasetId, activeBufferMeters);
+    }
+
+    private String resolveDatasetId(String datasetKey) {
+        if (datasetKey == null) return null;
+        String norm = normalizeDatasetKey(datasetKey);
+        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
+            if (normalizeDatasetKey(preset.getDisplayName()).equals(norm)
+                    || normalizeDatasetKey(preset.getId()).equals(norm)
+                    || preset.getTableName().equals(norm)) {
+                return preset.getTableName();
+            }
+        }
+        List<ExposureDataset> datasets = appPreferenceViewModel.getAvailableDatasets().getValue();
+        if (datasets != null) {
+            for (ExposureDataset dataset : datasets) {
+                if (normalizeDatasetKey(dataset.getLabel()).equals(norm)
+                        || normalizeDatasetKey(dataset.getDerivedTableName()).equals(norm)) {
+                    return dataset.getDerivedTableName();
+                }
+            }
+        }
+        return norm;
+    }
+
+    private static String normalizeDatasetKey(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+    }
+
+    private boolean isRasterDataset(String datasetKey, String datasetId) {
+        if (ExposureDisplaySlots.isRaster(datasetId) || ExposureDisplaySlots.isRaster(datasetKey)) {
+            return true;
+        }
+        String normId = normalizeDatasetKey(datasetId);
+        String normKey = normalizeDatasetKey(datasetKey);
+        return normId.endsWith("_raster")
+                || normKey.endsWith("_raster")
+                || "ndvi".equals(normId)
+                || "ndvi".equals(normKey);
+    }
+
+    private void updateBufferStatusBanner() {
+        if (tripDetailBufferStatusTv == null) {
+            return;
+        }
+        ExposureBufferViewModel.InspectionState state = exposureBufferViewModel.getInspectionStateValue();
+        if (pendingSegment == null || state == null || state.bufferMeters == null || state.bufferMeters <= 0) {
+            tripDetailBufferStatusTv.setVisibility(View.GONE);
+            return;
+        }
+
+        String bufferText = formatMetersForBanner(state.bufferMeters);
+        if (isRasterDataset(state.datasetKey, state.datasetId)) {
+            tripDetailBufferStatusTv.setText(String.format(Locale.getDefault(),
+                    "Showing %s buffer on map · Raster layer", bufferText));
+        } else {
+            Integer count = exposureBufferViewModel.matchedFeatureCount.getValue();
+            if (count == null) {
+                tripDetailBufferStatusTv.setText(String.format(Locale.getDefault(),
+                        "%s buffer on map · Loading dataset features…", bufferText));
+            } else if (count == 0) {
+                tripDetailBufferStatusTv.setText(String.format(Locale.getDefault(),
+                        "%s buffer on map · 0 features inside", bufferText));
+            } else {
+                String featureWord = (count == 1) ? "feature inside" : "features inside";
+                tripDetailBufferStatusTv.setText(String.format(Locale.getDefault(),
+                        "%s buffer on map · %d %s · Tap markers", bufferText, count, featureWord));
+            }
+        }
+        tripDetailBufferStatusTv.setVisibility(View.VISIBLE);
+    }
+
+    private static String formatMetersForBanner(double meters) {
+        if (meters >= 1000.0) {
+            double km = meters / 1000.0;
+            if (Math.abs(km - Math.rint(km)) < 1e-6) {
+                return Math.round(km) + " km";
+            }
+            return String.format(Locale.getDefault(), "%.1f km", km);
+        }
+        return Math.round(meters) + " m";
     }
 
     private void renderDatasetChips() {
@@ -774,8 +992,13 @@ public class BottomSheetManager {
 
     private View makeBufferRowCell(
             String label,
+            Double bufferMeters,
+            boolean isSelected,
             int rowHeight,
             int rowBgColor,
+            int primary,
+            int primaryContainer,
+            int onPrimaryContainer,
             int onSurface,
             int onSurfaceVariant,
             int surfaceVariant) {
@@ -792,16 +1015,98 @@ public class BottomSheetManager {
         tag.setFontFeatureSettings("tnum");
         tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         tag.setTypeface(null, Typeface.BOLD);
-        tag.setTextColor("Point".equals(label) ? onSurfaceVariant : onSurface);
         tag.setPadding(dp(7), dp(3), dp(7), dp(3));
         tag.setMaxLines(1);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(6));
-        bg.setColor(Color.argb(120, Color.red(surfaceVariant),
-                Color.green(surfaceVariant), Color.blue(surfaceVariant)));
-        tag.setBackground(bg);
+        tag.setTag(bufferMeters);
+
+        styleBufferRowTag(
+                tag,
+                "Point".equals(label),
+                isSelected,
+                primary,
+                primaryContainer,
+                onPrimaryContainer,
+                onSurface,
+                onSurfaceVariant,
+                surfaceVariant);
+
+        if (bufferMeters != null) {
+            wrap.setClickable(true);
+            wrap.setFocusable(true);
+            wrap.setOnClickListener(v -> {
+                activeBufferMeters = bufferMeters;
+                refreshBufferRowTags();
+                exposureBufferViewModel.setActiveBufferMeters(bufferMeters);
+            });
+        }
+
         wrap.addView(tag);
         return wrap;
+    }
+
+    private void refreshBufferRowTags() {
+        if (tripDetailBufferColumn == null) {
+            return;
+        }
+        int onSurface = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
+        int onSurfaceVariant = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
+        int surfaceVariant = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorSurfaceVariant, 0xFFDBE4E7);
+        int primary = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorPrimary, 0xFF00687C);
+        int primaryContainer = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorPrimaryContainer, 0xFFB0ECFF);
+        int onPrimaryContainer = MaterialColors.getColor(
+                tripDetailBubble, com.google.android.material.R.attr.colorOnPrimaryContainer, 0xFF001F27);
+
+        for (int i = 0; i < tripDetailBufferColumn.getChildCount(); i++) {
+            View child = tripDetailBufferColumn.getChildAt(i);
+            if (!(child instanceof LinearLayout)) continue;
+            LinearLayout wrap = (LinearLayout) child;
+            if (wrap.getChildCount() == 0 || !(wrap.getChildAt(0) instanceof TextView)) continue;
+            TextView tag = (TextView) wrap.getChildAt(0);
+            Object tagObj = tag.getTag();
+            Double meters = tagObj instanceof Double ? (Double) tagObj : null;
+            boolean isPoint = "Point".equals(tag.getText().toString());
+            boolean selected = meters != null && activeBufferMeters != null
+                    && Math.abs(meters - activeBufferMeters) < 1e-3;
+            styleBufferRowTag(
+                    tag,
+                    isPoint,
+                    selected,
+                    primary,
+                    primaryContainer,
+                    onPrimaryContainer,
+                    onSurface,
+                    onSurfaceVariant,
+                    surfaceVariant);
+        }
+    }
+
+    private void styleBufferRowTag(
+            TextView tag,
+            boolean isPoint,
+            boolean isSelected,
+            int primary,
+            int primaryContainer,
+            int onPrimaryContainer,
+            int onSurface,
+            int onSurfaceVariant,
+            int surfaceVariant) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(6));
+        if (isSelected) {
+            bg.setColor(primaryContainer);
+            bg.setStroke(dp(1), primary);
+            tag.setTextColor(onPrimaryContainer);
+        } else {
+            bg.setColor(Color.argb(120, Color.red(surfaceVariant),
+                    Color.green(surfaceVariant), Color.blue(surfaceVariant)));
+            tag.setTextColor(isPoint ? onSurfaceVariant : onSurface);
+        }
+        tag.setBackground(bg);
     }
 
     private View makeValueCell(
@@ -858,8 +1163,39 @@ public class BottomSheetManager {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
+    private boolean isSameSegmentWindow(TrajectorySegment a, TrajectorySegment b) {
+        if (a == null || b == null) return false;
+        return a.getId() == b.getId()
+                && Objects.equals(a.getSessionId(), b.getSessionId())
+                && a.getStartTime() == b.getStartTime()
+                && a.getEndTime() == b.getEndTime();
+    }
+
     private void updateTripDetailBubble(TrajectorySegment clickedSegment) {
         if (clickedSegment != null) {
+            if (isSameSegmentWindow(pendingSegment, clickedSegment)) {
+                pendingSegment = clickedSegment;
+                if (tripDetailEyebrowTv != null) {
+                    String range = formatTimeRange(clickedSegment.getStartTime(), clickedSegment.getEndTime());
+                    String base = context.getString(R.string.exposure_summary_eyebrow);
+                    tripDetailEyebrowTv.setText(range.isEmpty() ? base : base + " · " + range);
+                }
+                if (resultPages.isEmpty()) {
+                    tripDetailIdTv.setText(fallbackSegmentTitle(clickedSegment));
+                }
+                updateSegmentHeader(clickedSegment);
+                tripDetailBubble.setVisibility(View.VISIBLE);
+                if (!refreshing) {
+                    refreshing = true;
+                    if (tripDetailProgress != null) tripDetailProgress.setVisibility(View.VISIBLE);
+                    exposureFeatureInfoViewModel.getTimelineResults(
+                            clickedSegment.getStartTime(), clickedSegment.getEndTime());
+                }
+                return;
+            }
+
+            setTripDetailCollapsed(false, false);
+            activeBufferMeters = null;
             if (tripDetailEyebrowTv != null) {
                 String range = formatTimeRange(clickedSegment.getStartTime(), clickedSegment.getEndTime());
                 String base = context.getString(R.string.exposure_summary_eyebrow);
@@ -869,6 +1205,7 @@ public class BottomSheetManager {
             updateSegmentHeader(clickedSegment);
             if (tripDetailProgress != null) tripDetailProgress.setVisibility(View.VISIBLE);
             if (tripDetailDatasetScroll != null) tripDetailDatasetScroll.setVisibility(View.GONE);
+            if (tripDetailBufferStatusTv != null) tripDetailBufferStatusTv.setVisibility(View.GONE);
             if (tripDetailFooter != null) tripDetailFooter.setVisibility(View.GONE);
             tripDetailTableHeaderGroup.setVisibility(View.GONE);
             tripDetailTableBody.setVisibility(View.GONE);
@@ -897,13 +1234,18 @@ public class BottomSheetManager {
                     clickedSegment.getStartTime(), clickedSegment.getEndTime());
             if (cached != null && renderResult(cached, clickedSegment)) {
                 showCurrentPage();
+            } else {
+                exposureBufferViewModel.setInspectionTarget(null, null, null);
             }
             exposureFeatureInfoViewModel.getTimelineResults(clickedSegment.getStartTime(), clickedSegment.getEndTime());
         } else {
             pendingSegment = null;
             refreshing = false;
+            activeBufferMeters = null;
             exposureFeatureInfoViewModel.cancelPendingRequests();
+            exposureBufferViewModel.clearInspection();
             if (tripDetailProgress != null) tripDetailProgress.setVisibility(View.GONE);
+            if (tripDetailBufferStatusTv != null) tripDetailBufferStatusTv.setVisibility(View.GONE);
             tripDetailBubble.setVisibility(View.GONE);
         }
     }
