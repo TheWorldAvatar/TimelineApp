@@ -174,7 +174,13 @@ public class AppPreferenceRepository {
         getFieldFromSharedPref(new RepositoryCallback<>() {
             @Override
             public void onSuccess(String raw) {
-                callback.onSuccess(ExposureCalculationPreset.parseIds(raw));
+                List<String> ids = ExposureCalculationPreset.parseIds(raw);
+                // Nothing saved yet (the settings page never saves an empty selection), so default to
+                // all available calculations instead of none.
+                if (ids.isEmpty()) {
+                    ids = ExposureCalculationPreset.getAllPresetIds();
+                }
+                callback.onSuccess(ids);
             }
 
             @Override
