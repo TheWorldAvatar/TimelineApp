@@ -186,4 +186,19 @@ public class SensorHandlerManager {
     public SensorHandler getSensorHandler(SensorType type) {
         return sensorHandlersMap.get(type);
     }
+
+    public void setUseMockLocation(boolean enabled) {
+        SensorHandler handler = sensorHandlersMap.get(SensorType.LOCATION);
+        if (handler instanceof LocationHandler) {
+            ((LocationHandler) handler).setUseMockLocation(enabled);
+        }
+    }
+
+    public boolean isUseMockLocation() {
+        SensorHandler handler = sensorHandlersMap.get(SensorType.LOCATION);
+        if (handler instanceof LocationHandler) {
+            return ((LocationHandler) handler).isUseMockLocation();
+        }
+        return false;
+    }
 }

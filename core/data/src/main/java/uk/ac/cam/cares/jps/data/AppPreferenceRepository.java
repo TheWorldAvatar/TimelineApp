@@ -30,6 +30,7 @@ public class AppPreferenceRepository {
     private final String KEY_EXPOSURE_DISTANCE = "exposure_distance";
     private final String KEY_SELECTED_EXPOSURE_PRESETS = "selected_exposure_presets";
     private final String KEY_DISPLAY_DATASETS = "display_datasets";
+    private final String KEY_USE_MOCK_LOCATION = "use_mock_location";
 
     public AppPreferenceRepository(LoginRepository loginRepository, Context applicationContext) {
         this.context = applicationContext;
@@ -101,6 +102,14 @@ public class AppPreferenceRepository {
 
     public void setAutoStart(Boolean autoStart) {
         setFieldInSharedPref(KEY_AUTO_START_ENABLED, autoStart);
+    }
+
+    public void getUseMockLocation(RepositoryCallback<Boolean> callback) {
+        getFieldFromSharedPref(callback, KEY_USE_MOCK_LOCATION, Boolean.class);
+    }
+
+    public void setUseMockLocation(Boolean useMockLocation) {
+        setFieldInSharedPref(KEY_USE_MOCK_LOCATION, useMockLocation);
     }
 
     public void getLocationPermissionPrompted(RepositoryCallback<Boolean> callback) {

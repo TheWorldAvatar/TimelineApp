@@ -102,7 +102,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
     // ------------------------------------------------------------------------------------------
 
     // true = accept fixes from a mock location app. Default false (real GPS).
-    private volatile boolean useMockLocation = true;
+    private volatile boolean useMockLocation = false;
 
     // Providers a mock app might inject into. Edit to match your mock app.
     private static final String[] MOCK_PROVIDERS = {
@@ -197,21 +197,31 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         LOGGER.info("LOCATION: mock mode " + (enabled ? "ON" : "OFF"));
 
         if (isRunning) {
-            if (locationListenerRegistered) {
-                locationManager.removeUpdates(locationListener);
-                locationListenerRegistered = false;
+            Runnable applyChange = () -> {
+                if (!isRunning) {
+                    return;
+                }
+                if (locationListenerRegistered) {
+                    locationManager.removeUpdates(locationListener);
+                    locationListenerRegistered = false;
+                }
+                synchronized (sensorDataLock) {
+                    latestLocation = null;
+                    lastGoodFix = null;
+                }
+                noSatsMode = false;
+                noGnssSinceMs = 0;
+                stopFullTrackingGnss();
+                if (!useMockLocation) {
+                    startFullTrackingGnss();
+                }
+                startProviderUpdates();
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                applyChange.run();
+            } else {
+                locationRecordHandler.post(applyChange);
             }
-            synchronized (sensorDataLock) {
-                latestLocation = null;
-                lastGoodFix = null;
-            }
-            noSatsMode = false;
-            noGnssSinceMs = 0;
-            stopFullTrackingGnss();
-            if (!enabled) {
-                startFullTrackingGnss();
-            }
-            startProviderUpdates();
         }
     }
 

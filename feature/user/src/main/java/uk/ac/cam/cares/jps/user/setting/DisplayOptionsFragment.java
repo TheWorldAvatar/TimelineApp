@@ -26,7 +26,10 @@ import org.json.JSONObject;
 import java.nio.charset.StandardCharsets;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
+import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
+import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.FragmentDisplayOptionsBinding;
 import uk.ac.cam.cares.jps.user.viewmodel.LoginViewModel;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
@@ -41,13 +44,18 @@ public class DisplayOptionsFragment extends Fragment {
 
     private FragmentDisplayOptionsBinding binding;
     private DisplayOptionsViewModel displayOptionsViewModel;
+    private AppPreferenceViewModel appPreferenceViewModel;
+    private RecordingViewModel recordingViewModel;
     private LoginViewModel loginViewModel;
+    private boolean suppressMockLocationSwitchEvent = false;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
         binding = FragmentDisplayOptionsBinding.inflate(inflater, container, false);
         displayOptionsViewModel = new ViewModelProvider(requireActivity()).get(DisplayOptionsViewModel.class);
+        appPreferenceViewModel = new ViewModelProvider(requireActivity()).get(AppPreferenceViewModel.class);
+        recordingViewModel = new ViewModelProvider(requireActivity()).get(RecordingViewModel.class);
         loginViewModel = new ViewModelProvider(requireActivity()).get(LoginViewModel.class);
         return binding.getRoot();
     }
@@ -85,8 +93,37 @@ public class DisplayOptionsFragment extends Fragment {
             requireActivity().getOnBackPressedDispatcher().onBackPressed();
         });
 
-        // 3. Debug: copy the bearer token
+        // 3. Mock location toggle
+        setupMockLocationToggle();
+
+        // 4. Debug: copy the bearer token
         setupCopyTokenButton();
+    }
+
+    private void setupMockLocationToggle() {
+        appPreferenceViewModel.getUseMockLocation().observe(getViewLifecycleOwner(), useMock -> {
+            if (binding == null) return;
+            boolean enabled = Boolean.TRUE.equals(useMock);
+            suppressMockLocationSwitchEvent = true;
+            binding.mockLocationSwitch.setChecked(enabled);
+            suppressMockLocationSwitchEvent = false;
+            recordingViewModel.setUseMockLocation(enabled);
+        });
+
+        appPreferenceViewModel.loadUseMockLocation();
+
+        binding.mockLocationSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (suppressMockLocationSwitchEvent) {
+                return;
+            }
+            appPreferenceViewModel.setUseMockLocation(isChecked);
+            recordingViewModel.setUseMockLocation(isChecked);
+            Toast.makeText(
+                    requireContext(),
+                    isChecked ? R.string.mock_location_enabled_toast : R.string.mock_location_disabled_toast,
+                    Toast.LENGTH_SHORT
+            ).show();
+        });
     }
 
     /**

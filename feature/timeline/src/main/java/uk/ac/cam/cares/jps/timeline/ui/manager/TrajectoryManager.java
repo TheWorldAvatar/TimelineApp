@@ -106,6 +106,7 @@ public class TrajectoryManager {
     private boolean trajectoryVisible = true;
     private boolean clickListenerRegistered = false;
     private final TripAgentViewModel tripAgentViewModel;
+    private long lastHandledTripsCompletionMs = 0L;
     private long lastHandledCompletionMs = 0L;
     private LocalDate pendingAutoRefreshDate = null;
     private TrajectorySegment pendingReselectSegment = null;
@@ -163,7 +164,7 @@ public class TrajectoryManager {
                 fragment.getViewLifecycleOwner(),
                 tripAgentViewModel,
                 normalBottomSheetViewModel,
-                recordingViewModel.getIsRecording()
+                recordingViewModel
         );
 
         // "Run Calculation" button on the Developer Options screen (DisplayOptionsFragment, feature:user).
@@ -185,6 +186,15 @@ public class TrajectoryManager {
         // drives the button's "Calculating…" / disabled state on the settings screen
         tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(),
                 running -> displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
+
+        // Fetch trajectory & dates as soon as the trip agent finishes creating trips
+        tripAgentViewModel.tripsCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledTripsCompletionMs) {
+                return;
+            }
+            lastHandledTripsCompletionMs = completion.completedAtMs;
+            handleTripsCompleted(completion);
+        });
 
         // Automatically refresh trajectory & dates after the calculation agent finishes running
         tripAgentViewModel.calculationCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
@@ -308,6 +318,27 @@ public class TrajectoryManager {
                 resetCameraCentre(mapView, trajectoryByDate);
             }
         });
+    }
+
+    private void handleTripsCompleted(TripAgentViewModel.TripCompletion completion) {
+        LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
+        if (targetDate == null) {
+            return;
+        }
+
+        normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
+
+        if (targetDate.equals(selectedDate)) {
+            pendingAutoRefreshDate = targetDate;
+            pendingReselectSegment = trajectoryViewModel.clickedSegment.getValue();
+            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
+                    || currentTrajectory.getTrajectoryStr() == null
+                    || currentTrajectory.getTrajectoryStr().isEmpty();
+            activityTrajectory = null;
+            activityFetchDate = null;
+            trajectoryViewModel.refreshTrajectory(targetDate);
+        }
     }
 
     private void handleCalculationCompleted(TripAgentViewModel.CalculationCompletion completion) {

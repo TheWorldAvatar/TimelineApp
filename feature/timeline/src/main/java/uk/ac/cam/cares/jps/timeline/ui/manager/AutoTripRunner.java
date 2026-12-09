@@ -7,10 +7,9 @@ import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
-import androidx.lifecycle.LiveData;
-
 import java.time.LocalDate;
 
+import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
 
@@ -39,12 +38,12 @@ public class AutoTripRunner implements DefaultLifecycleObserver {
     public AutoTripRunner(@NonNull LifecycleOwner owner,
                           @NonNull TripAgentViewModel tripAgentViewModel,
                           @NonNull NormalBottomSheetViewModel bottomSheetViewModel,
-                          @NonNull LiveData<Boolean> recordingState) {
+                          @NonNull RecordingViewModel recordingViewModel) {
         this.tripAgentViewModel = tripAgentViewModel;
         this.bottomSheetViewModel = bottomSheetViewModel;
-        this.isRecording = Boolean.TRUE.equals(recordingState.getValue());
+        this.isRecording = Boolean.TRUE.equals(recordingViewModel.getIsRecording().getValue());
         owner.getLifecycle().addObserver(this);
-        recordingState.observe(owner, recording -> {
+        recordingViewModel.getIsRecording().observe(owner, recording -> {
             boolean nowRecording = Boolean.TRUE.equals(recording);
             if (nowRecording == isRecording) {
                 return;
@@ -53,6 +52,20 @@ public class AutoTripRunner implements DefaultLifecycleObserver {
             if (isRecording) {
                 handler.removeCallbacks(tick);
             } else if (isStarted) {
+                scheduleNextTick();
+            }
+        });
+        recordingViewModel.getRecordingUploadCompletedAtMs().observe(owner, completedAtMs -> {
+            if (completedAtMs == null || completedAtMs <= 0L) {
+                return;
+            }
+            recordingViewModel.clearRecordingUploadCompleted();
+            if (isRecording) {
+                return;
+            }
+            lastRunMs = SystemClock.elapsedRealtime();
+            tripAgentViewModel.requestPostRecordingTripAgent(LocalDate.now());
+            if (isStarted) {
                 scheduleNextTick();
             }
         });

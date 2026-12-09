@@ -50,6 +50,7 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.sensor.data.SensorCollectionStateManagerRepository;
+import uk.ac.cam.cares.jps.sensor.data.SensorRepository;
 import uk.ac.cam.cares.jps.sensor.source.activity.SensorActivityClassifier;
 import uk.ac.cam.cares.jps.sensor.source.database.SensorLocalSource;
 import uk.ac.cam.cares.jps.sensor.source.handler.LocationHandler;
@@ -76,6 +77,8 @@ public class SensorService extends Service {
     NetworkChangeReceiver networkChangeReceiver;
     @Inject
     SensorCollectionStateManagerRepository sensorCollectionStateManagerRepository;
+    @Inject
+    SensorRepository sensorRepository;
 
     private final int FOREGROUND_ID = 100;
     private final String CHANNEL_ID = "Sensors";
@@ -139,6 +142,9 @@ public class SensorService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+
+        boolean useMockLocation = intent.getBooleanExtra("useMockLocation", false);
+        sensorHandlerManager.setUseMockLocation(useMockLocation);
 
         currentDeviceId = intent.getExtras().getString("deviceId");
         JSONArray jsonArray = new JSONArray();
@@ -329,7 +335,7 @@ public class SensorService extends Service {
         return builder.build();
     }
 
-    private void enqueuePendingUploads(Context appContext, Data uploadData, String sessionId) {
+    private UUID enqueuePendingUploads(Context appContext, Data uploadData, String sessionId) {
         Constraints networkConstraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
@@ -357,6 +363,7 @@ public class SensorService extends Service {
         // while guaranteeing a pass runs after remainingData is written to Room.
         workManager.enqueueUniqueWork(UNIQUE_SENSOR_UPLOAD_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, finalSensorUpload);
         workManager.enqueueUniqueWork(UNIQUE_UNSENT_UPLOAD_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, finalUnsentUpload);
+        return finalSensorUpload.getId();
     }
 
     @NonNull
@@ -437,7 +444,10 @@ public class SensorService extends Service {
             } catch (Exception e) {
                 LOGGER.error("Failed to flush remaining buffered sensor data on service stop", e);
             } finally {
-                enqueuePendingUploads(appContext, finalUploadData, finalSessionId);
+                UUID uploadWorkId = enqueuePendingUploads(appContext, finalUploadData, finalSessionId);
+                if (finalSessionId != null && !finalSessionId.isEmpty() && sensorRepository != null) {
+                    sensorRepository.watchPostRecordingUpload(uploadWorkId);
+                }
             }
         });
         flushExecutor.shutdown();
