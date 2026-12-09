@@ -6,36 +6,23 @@ import android.content.SharedPreferences;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.List;
 
 import uk.ac.cam.cares.jps.login.LoginRepository;
-import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 public class ExposureCalculationAgentRepository {
 
     private static final String DEFAULT_RDF_PREFIX = "https://www.theworldavatar.com/kg/ontoexposure/";
+    // Used only when the user has not saved a value in Exposure Calculation Settings yet
+    private static final String DEFAULT_RDF_TYPE = "TrajectoryCount";
+    private static final String DEFAULT_DISTANCE = "400";
+    private static final String DEFAULT_EXPOSURE_DATASET_IRI = "https://theworldavatar.io/kg/952db046-2282-4af1-a351-be715b6d8c95"; // Hawker Centre
 
     private final ExposureCalculationAgentNetworkSource networkSource;
     private final AppPreferenceRepository appPreferenceRepository;
     private final LoginRepository loginRepository;
     private final Context context;
-
-    private static final class CalculationTask {
-        final String displayName;
-        final String datasetIri;
-        final String rdfType;
-        final String distance;
-
-        CalculationTask(String displayName, String datasetIri, String rdfType, String distance) {
-            this.displayName = displayName;
-            this.datasetIri = datasetIri;
-            this.rdfType = rdfType;
-            this.distance = distance;
-        }
-    }
 
     public ExposureCalculationAgentRepository(ExposureCalculationAgentNetworkSource networkSource,
                                               AppPreferenceRepository appPreferenceRepository,
@@ -47,84 +34,55 @@ public class ExposureCalculationAgentRepository {
         this.context = context.getApplicationContext();
     }
 
+    /**
+     * Runs ONE calculation using the dataset, calculation type and distance the user entered in
+     * Exposure Calculation Settings. Anything not set yet falls back to the defaults above.
+     */
     public void triggerCalculation(Long lowerbound, Long upperbound, RepositoryCallback<String> callback) {
-        appPreferenceRepository.getSelectedExposurePresetIds(new RepositoryCallback<>() {
-            @Override
-            public void onSuccess(List<String> presetIds) {
-                List<ExposureCalculationPreset> presets = ExposureCalculationPreset.fromIds(presetIds);
-                runPresetTasks(presets, lowerbound, upperbound, callback);
-            }
-
-            @Override
-            public void onFailure(Throwable error) {
-                callback.onFailure(new Exception("Failed to load exposure calculation settings", error));
-            }
-        });
-    }
-
-    private void runPresetTasks(List<ExposureCalculationPreset> presets,
-                                Long lowerbound,
-                                Long upperbound,
-                                RepositoryCallback<String> callback) {
-        List<CalculationTask> tasks = new ArrayList<>();
-        for (ExposureCalculationPreset preset : presets) {
-            for (ExposureCalculationPreset.CalculationRequestSpec spec : preset.getRequests()) {
-                String rdfType = DEFAULT_RDF_PREFIX + spec.getRdfTypeShortName();
-                tasks.add(new CalculationTask(
-                        preset.getDisplayName(),
-                        preset.getDatasetIri(),
-                        rdfType,
-                        spec.getDistanceMeters()
-                ));
-            }
-        }
-
-        if (tasks.isEmpty()) {
-            callback.onFailure(new IllegalStateException(
-                    "No exposure calculation selected. Please select at least one option in Exposure Calculation Settings."));
-            return;
-        }
-
-        runTaskAtIndex(tasks, 0, lowerbound, upperbound, "", callback);
-    }
-
-    /** Run checked preset requests sequentially so concurrent jobs do not overload the server. */
-    private void runTaskAtIndex(List<CalculationTask> tasks,
-                                int index,
-                                Long lowerbound,
-                                Long upperbound,
-                                String lastResponse,
-                                RepositoryCallback<String> callback) {
-        if (index >= tasks.size()) {
-            callback.onSuccess(lastResponse);
-            return;
-        }
-
-        CalculationTask task = tasks.get(index);
         loginRepository.getAccessToken(new RepositoryCallback<>() {
             @Override
             public void onSuccess(String accessToken) {
-                networkSource.triggerCalculation(
-                        accessToken,
-                        task.rdfType,
-                        task.distance,
-                        task.datasetIri,
-                        lowerbound,
-                        upperbound,
-                        queuedResponse -> awaitJob(queuedResponse, lowerbound, upperbound, new RepositoryCallback<>() {
+                appPreferenceRepository.getExposureDataset(new RepositoryCallback<>() {
+                    @Override
+                    public void onSuccess(String datasetPref) {
+                        // The checklist version stored a display name (not an IRI) in this preference,
+                        // so anything that is not an IRI is ignored and the default is used instead.
+                        String datasetIri = (datasetPref == null || !datasetPref.startsWith("http"))
+                                ? DEFAULT_EXPOSURE_DATASET_IRI : datasetPref;
+
+                        appPreferenceRepository.getExposureCalcType(new RepositoryCallback<>() {
                             @Override
-                            public void onSuccess(String result) {
-                                runTaskAtIndex(tasks, index + 1, lowerbound, upperbound, result, callback);
+                            public void onSuccess(String calcTypePref) {
+                                String rdfType = DEFAULT_RDF_PREFIX
+                                        + ((calcTypePref == null || calcTypePref.isEmpty()) ? DEFAULT_RDF_TYPE : calcTypePref);
+
+                                appPreferenceRepository.getExposureDistance(new RepositoryCallback<>() {
+                                    @Override
+                                    public void onSuccess(String distancePref) {
+                                        String distance = (distancePref == null || distancePref.isEmpty())
+                                                ? DEFAULT_DISTANCE : distancePref;
+                                        run(accessToken, rdfType, distance, datasetIri, lowerbound, upperbound, callback);
+                                    }
+
+                                    @Override
+                                    public void onFailure(Throwable error) {
+                                        run(accessToken, rdfType, DEFAULT_DISTANCE, datasetIri, lowerbound, upperbound, callback);
+                                    }
+                                });
                             }
 
                             @Override
                             public void onFailure(Throwable error) {
-                                callback.onFailure(new Exception(
-                                        "Exposure calculation failed for " + task.displayName, error));
+                                callback.onFailure(new Exception("Failed to load exposure calc type setting", error));
                             }
-                        }),
-                        error -> callback.onFailure(new Exception(
-                                "Failed to trigger exposure calculation for " + task.displayName, error)));
+                        });
+                    }
+
+                    @Override
+                    public void onFailure(Throwable error) {
+                        callback.onFailure(new Exception("Failed to load exposure dataset setting", error));
+                    }
+                });
             }
 
             @Override
@@ -132,6 +90,13 @@ public class ExposureCalculationAgentRepository {
                 callback.onFailure(new Exception("Failed to fetch access token", error));
             }
         });
+    }
+
+    private void run(String accessToken, String rdfType, String distance, String datasetIri,
+                     Long lowerbound, Long upperbound, RepositoryCallback<String> callback) {
+        networkSource.triggerCalculation(accessToken, rdfType, distance, datasetIri, lowerbound, upperbound,
+                queuedResponse -> awaitJob(queuedResponse, lowerbound, upperbound, callback),
+                error -> callback.onFailure(new Exception("Failed to trigger exposure calculation", error)));
     }
 
     /** The agent answers 202 once the job is queued; report success only after the job has finished. */
