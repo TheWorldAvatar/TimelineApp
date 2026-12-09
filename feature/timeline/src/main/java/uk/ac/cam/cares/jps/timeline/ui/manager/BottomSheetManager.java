@@ -177,7 +177,7 @@ public class BottomSheetManager {
         userPhoneViewModel = new ViewModelProvider(fragment).get(UserPhoneViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
-        exposureBufferViewModel = new ViewModelProvider(fragment).get(ExposureBufferViewModel.class);
+        exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
         tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
         appPreferenceViewModel = new ViewModelProvider(fragment.requireActivity()).get(AppPreferenceViewModel.class);
 

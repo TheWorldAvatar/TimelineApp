@@ -168,6 +168,12 @@ public class ExposureBufferViewModel extends ViewModel {
         _featureTapRequest.postValue(new FeatureTapRequest(datasetId, featureIndex, tapSequence.incrementAndGet()));
     }
 
+    public void clearFeatureTapRequest() {
+        if (_featureTapRequest.getValue() != null) {
+            _featureTapRequest.setValue(null);
+        }
+    }
+
     public void setTappedFeature(@Nullable TappedDatasetFeature feature) {
         _tappedFeature.postValue(feature);
     }

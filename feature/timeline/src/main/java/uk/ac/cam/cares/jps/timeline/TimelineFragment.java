@@ -26,6 +26,9 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.LinearLayoutCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
@@ -102,6 +105,7 @@ public class TimelineFragment extends Fragment {
         setupRecordingButton();
         updateUIForThemeMode(isDarkModeEnabled());
 
+        setupBottomSheetInsets();
         trajectoryManager = new TrajectoryManager(this, mapView);
         new BottomSheetManager(this, binding.bottomSheetContainer);
         NormalBottomSheetViewModel bottomSheetViewModel =
@@ -204,6 +208,7 @@ public class TimelineFragment extends Fragment {
         View userIcon = binding.mapTopAppbar.findViewById(R.id.user_menu_item);
         View recordingFab = binding.recordingFab;
         View bottomSheet = binding.bottomSheetContainer;
+
         ViewTreeObserver observer = bottomSheet.getViewTreeObserver();
         observer.addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override
@@ -239,6 +244,7 @@ public class TimelineFragment extends Fragment {
                     Toast.makeText(requireContext(), "No sensors enabled. Enable sensors in Sensor Settings first.", Toast.LENGTH_SHORT).show();
                     return;
                 }
+
                 List<String> permissions = new ArrayList<>();
                 if (sensors.contains(SensorType.LOCATION))
                     permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
@@ -405,6 +411,33 @@ public class TimelineFragment extends Fragment {
         }
         recordingStateViewModel.startRecording();
         Toast.makeText(requireContext(), "Auto-start on", Toast.LENGTH_SHORT).show();
+    }
+
+    private void setupBottomSheetInsets() {
+        final LinearLayoutCompat sheet = binding.bottomSheetContainer;
+        final BottomSheetBehavior<LinearLayoutCompat> behavior = BottomSheetBehavior.from(sheet);
+        final int basePeekHeight = Math.round(100f * getResources().getDisplayMetrics().density);
+        final int initLeft = sheet.getPaddingLeft();
+        final int initTop = sheet.getPaddingTop();
+        final int initRight = sheet.getPaddingRight();
+        final int initBottom = sheet.getPaddingBottom();
+
+        ViewCompat.setOnApplyWindowInsetsListener(sheet, (v, insets) -> {
+            WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(v);
+            Insets bars = (rootInsets != null ? rootInsets : insets)
+                    .getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(
+                    initLeft + bars.left,
+                    initTop,
+                    initRight + bars.right,
+                    initBottom + bars.bottom);
+            int targetPeek = basePeekHeight + bars.bottom;
+            if (behavior.getPeekHeight() != targetPeek) {
+                behavior.setPeekHeight(targetPeek, false);
+            }
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(sheet);
     }
 
     private void setupTripDetailScroll() {

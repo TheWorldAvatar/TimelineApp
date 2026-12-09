@@ -21,4 +21,14 @@
     <string name="next">Next</string>
     <string name="collapse_exposure_summary">Collapse or expand exposure summary</string>
     <string name="close_feature_details">Close feature details</string>
+    <string name="more_details">More details</string>
+    <string name="feature_details_title">Point Details</string>
+    <string name="feature_details_attributes">Attributes</string>
+    <string name="feature_details_coordinates">Coordinates</string>
+    <string name="feature_details_copy">Copy</string>
+    <string name="feature_details_copied">Coordinates copied</string>
+    <string name="feature_details_empty">No dataset point selected. Return to the map and tap a point or feature to inspect its details.</string>
+    <string name="feature_details_no_attributes">No additional metadata attributes on this feature.</string>
+    <string name="feature_details_back_to_map">Back to map</string>
+    <string name="back">Back</string>
 </resources>

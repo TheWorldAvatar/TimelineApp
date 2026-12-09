@@ -6,19 +6,22 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
+import androidx.navigation.fragment.NavHostFragment;
 
 import com.google.android.material.color.MaterialColors;
 import com.mapbox.bindgen.Expected;
@@ -107,8 +110,7 @@ public class DatasetLayerManager {
     private final View featureCardBufferBanner;
     private final TextView featureCardBufferBadgeTv;
     private final TextView featureCardBufferSubTv;
-    private final View featureCardScroll;
-    private final LinearLayout featureCardAttributesContainer;
+    private final View featureCardMoreDetailsBt;
 
     private final Map<String, Integer> painted = new HashMap<>();
     private final Map<String, ParsedDataset> parsedDatasets = new HashMap<>();
@@ -156,7 +158,7 @@ public class DatasetLayerManager {
         appPreferenceViewModel = new ViewModelProvider(fragment.requireActivity()).get(AppPreferenceViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
         trajectoryViewModel = new ViewModelProvider(fragment).get(TrajectoryViewModel.class);
-        exposureBufferViewModel = new ViewModelProvider(fragment).get(ExposureBufferViewModel.class);
+        exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
 
         appPreferenceViewModel.loadExposureParams();
         appPreferenceViewModel.loadAvailableDatasets();
@@ -172,8 +174,7 @@ public class DatasetLayerManager {
         featureCardBufferBanner = legendRoot.findViewById(R.id.feature_card_buffer_banner);
         featureCardBufferBadgeTv = legendRoot.findViewById(R.id.feature_card_buffer_badge_tv);
         featureCardBufferSubTv = legendRoot.findViewById(R.id.feature_card_buffer_sub_tv);
-        featureCardScroll = legendRoot.findViewById(R.id.feature_card_scroll);
-        featureCardAttributesContainer = legendRoot.findViewById(R.id.feature_card_attributes_container);
+        featureCardMoreDetailsBt = legendRoot.findViewById(R.id.feature_card_more_details_bt);
         setupFeatureCard();
 
         owner.getLifecycle().addObserver(new DefaultLifecycleObserver() {
@@ -391,7 +392,6 @@ public class DatasetLayerManager {
             JSONObject sourceJson = new JSONObject();
             sourceJson.put("type", "geojson");
             sourceJson.put("data", new JSONObject(bufferGeoJson));
-
             Expected<String, None> srcRes = style.addStyleSource(
                     BUFFER_SOURCE_ID,
                     Objects.requireNonNull(Value.fromJson(sourceJson.toString()).getValue())
@@ -514,6 +514,7 @@ public class DatasetLayerManager {
     private void handleFeatureTapRequest(@Nullable ExposureBufferViewModel.FeatureTapRequest req) {
         if (req == null) return;
         ParsedDataset dataset = parsedDatasets.get(req.datasetId);
+        exposureBufferViewModel.clearFeatureTapRequest();
         if (dataset == null || req.featureIndex < 0 || req.featureIndex >= dataset.features.size()) return;
         exposureBufferViewModel.setTappedFeature(buildTappedFeature(req.datasetId, dataset.features.get(req.featureIndex)));
     }
@@ -555,11 +556,50 @@ public class DatasetLayerManager {
         if (featureCard == null) return;
         View closeBt = legendRoot.findViewById(R.id.feature_card_close_bt);
         if (closeBt != null) closeBt.setOnClickListener(v -> exposureBufferViewModel.clearTappedFeature());
-        if (featureCardScroll != null) {
-            featureCardScroll.setOnTouchListener((v, event) -> {
-                v.getParent().requestDisallowInterceptTouchEvent(true);
-                return false;
+
+        if (featureCardMoreDetailsBt != null) {
+            featureCardMoreDetailsBt.setOnClickListener(v -> {
+                if (exposureBufferViewModel.getTappedFeatureValue() == null) return;
+                try {
+                    NavController navController = NavHostFragment.findNavController(fragment);
+                    if (navController.getCurrentDestination() != null
+                            && navController.getCurrentDestination().getId() == R.id.timeline_fragment) {
+                        navController.navigate(R.id.action_timeline_fragment_to_dataset_feature_detail_fragment);
+                    }
+                } catch (IllegalStateException e) {
+                    LOGGER.warn("Unable to open feature details screen", e);
+                }
             });
+        }
+
+        ViewGroup.LayoutParams rawLp = featureCard.getLayoutParams();
+        if (rawLp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams baseLp = (ViewGroup.MarginLayoutParams) rawLp;
+            final int initLeft = baseLp.leftMargin;
+            final int initTop = baseLp.topMargin;
+            final int initRight = baseLp.rightMargin;
+            final int initBottom = baseLp.bottomMargin;
+            ViewCompat.setOnApplyWindowInsetsListener(featureCard, (v, insets) -> {
+                WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(v);
+                Insets bars = (rootInsets != null ? rootInsets : insets)
+                        .getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                ViewGroup.LayoutParams currentLp = v.getLayoutParams();
+                if (currentLp instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) currentLp;
+                    int targetLeft = initLeft + bars.left;
+                    int targetRight = initRight + bars.right;
+                    int targetBottom = initBottom + bars.bottom;
+                    if (mlp.leftMargin != targetLeft
+                            || mlp.topMargin != initTop
+                            || mlp.rightMargin != targetRight
+                            || mlp.bottomMargin != targetBottom) {
+                        mlp.setMargins(targetLeft, initTop, targetRight, targetBottom);
+                        v.setLayoutParams(mlp);
+                    }
+                }
+                return insets;
+            });
+            ViewCompat.requestApplyInsets(featureCard);
         }
     }
 
@@ -577,6 +617,7 @@ public class DatasetLayerManager {
 
         hideFloatingControlsForInspector();
         featureCard.setVisibility(View.VISIBLE);
+        ViewCompat.requestApplyInsets(featureCard);
 
         if (featureCardSwatch != null) {
             featureCardSwatch.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor(feature.accentColorHex)));
@@ -627,65 +668,6 @@ public class DatasetLayerManager {
                 }
             } else {
                 featureCardBufferBanner.setVisibility(View.GONE);
-            }
-        }
-
-        if (featureCardAttributesContainer != null) {
-            featureCardAttributesContainer.removeAllViews();
-            int onSurface = MaterialColors.getColor(
-                    featureCard, com.google.android.material.R.attr.colorOnSurface, 0xFF191C1D);
-            int onSurfaceVariant = MaterialColors.getColor(
-                    featureCard, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF40484B);
-
-            if (feature.attributes.isEmpty()) {
-                TextView emptyTv = new TextView(fragment.requireContext());
-                emptyTv.setText("No additional metadata attributes on this feature.");
-                emptyTv.setTextSize(12f);
-                emptyTv.setTextColor(onSurfaceVariant);
-                featureCardAttributesContainer.addView(emptyTv);
-            } else {
-                int count = 0;
-                for (Map.Entry<String, String> entry : feature.attributes.entrySet()) {
-                    if (count++ >= 12) break;
-                    LinearLayout row = new LinearLayout(fragment.requireContext());
-                    row.setLayoutParams(new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setPadding(0, dp(3), 0, dp(3));
-
-                    TextView keyTv = new TextView(fragment.requireContext());
-                    LinearLayout.LayoutParams keyLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f);
-                    keyLp.setMarginEnd(dp(8));
-                    keyTv.setLayoutParams(keyLp);
-                    keyTv.setText(entry.getKey());
-                    keyTv.setTextColor(onSurfaceVariant);
-                    keyTv.setTextSize(11.5f);
-
-                    TextView valTv = new TextView(fragment.requireContext());
-                    valTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f));
-                    valTv.setText(entry.getValue());
-                    valTv.setTextColor(onSurface);
-                    valTv.setTextSize(12f);
-                    valTv.setGravity(Gravity.END);
-
-                    row.addView(keyTv);
-                    row.addView(valTv);
-                    featureCardAttributesContainer.addView(row);
-                }
-            }
-
-            if (featureCardScroll != null) {
-                featureCardScroll.post(() -> {
-                    if (viewDestroyed || featureCardScroll == null) return;
-                    int maxPx = dp(115);
-                    ViewGroup.LayoutParams lp = featureCardScroll.getLayoutParams();
-                    int contentHeight = featureCardAttributesContainer.getHeight();
-                    int target = contentHeight > maxPx ? maxPx : ViewGroup.LayoutParams.WRAP_CONTENT;
-                    if (lp.height != target) {
-                        lp.height = target;
-                        featureCardScroll.setLayoutParams(lp);
-                    }
-                });
             }
         }
     }
@@ -993,7 +975,6 @@ public class DatasetLayerManager {
                 continue;
             }
             row.setVisibility(View.VISIBLE);
-
             View swatch = legendRoot.findViewById(LEGEND_SWATCHES[i]);
             if (DatasetLayerViewModel.isRasterDataset(id)) {
                 swatch.setBackgroundResource(R.drawable.legend_swatch_raster);

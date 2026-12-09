@@ -37,6 +37,8 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
         android:layout_marginTop="10dp"
+        android:clickable="true"
+        android:focusable="true"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorSurface"
         app:cardCornerRadius="18dp"
@@ -393,6 +395,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
+        android:clickable="true"
+        android:focusable="true"
         android:translationY="-40dp"
         app:cardBackgroundColor="?attr/colorSurface"
         app:cardCornerRadius="16dp"
@@ -609,6 +613,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
+        android:clickable="true"
+        android:focusable="true"
         android:translationY="-40dp"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorSurface"
@@ -863,20 +869,18 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <androidx.core.widget.NestedScrollView
-                android:id="@+id/feature_card_scroll"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/feature_card_more_details_bt"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:overScrollMode="never"
-                android:scrollbars="vertical">
-
-                <LinearLayout
-                    android:id="@+id/feature_card_attributes_container"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
-            </androidx.core.widget.NestedScrollView>
+                android:layout_marginTop="10dp"
+                android:minHeight="42dp"
+                android:text="@string/more_details"
+                android:textAllCaps="false"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_chevron_right_24"
+                app:iconGravity="end" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
