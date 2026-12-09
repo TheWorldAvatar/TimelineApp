@@ -294,4 +294,9 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="faq_approval_description">The account you signed in with hasn’t been approved to use the app yet. Sign in with a different account, or contact the app administrator.</string>
     <string name="faq_tour_title">How do I see the app tour again?</string>
     <string name="faq_tour_description">Open Help and tap Replay App Tour. The tooltips will show again on the main screen.</string>
+    <string name="developer_options_location_header">Location</string>
+    <string name="use_mock_location_title">Use mock location</string>
+    <string name="use_mock_location_description">Accept location fixes from a mock location app instead of real GPS</string>
+    <string name="mock_location_enabled_toast">Mock location enabled</string>
+    <string name="mock_location_disabled_toast">Mock location disabled</string>
 </resources>

@@ -15,6 +15,7 @@ public class RecordingState {
 
     private final MutableLiveData<List<SensorType>> _selectedSensors = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<Boolean> _allToggledOn = new MutableLiveData<>(false);
+    private final MutableLiveData<Long> _recordingUploadCompletedAtMs = new MutableLiveData<>(null);
 
     public LiveData<Boolean> getIsRecording() {
         return _isRecording;
@@ -30,6 +31,10 @@ public class RecordingState {
 
     public LiveData<Boolean> getAllToggledOn() {
         return _allToggledOn;
+    }
+
+    public LiveData<Long> getRecordingUploadCompletedAtMs() {
+        return _recordingUploadCompletedAtMs;
     }
 
     public void postIsRecording(Boolean isRecording) {
@@ -54,5 +59,13 @@ public class RecordingState {
 
     public void setAllToggledOn(Boolean allToggledOn) {
         _allToggledOn.setValue(allToggledOn);
+    }
+
+    public void postRecordingUploadCompleted(long completedAtMs) {
+        _recordingUploadCompletedAtMs.postValue(completedAtMs);
+    }
+
+    public void clearRecordingUploadCompleted() {
+        _recordingUploadCompletedAtMs.setValue(null);
     }
 }

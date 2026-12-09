@@ -53,6 +53,14 @@ public class RecordingViewModel extends ViewModel {
         return recordingState.getSelectedSensors();
     }
 
+    public LiveData<Long> getRecordingUploadCompletedAtMs() {
+        return recordingState.getRecordingUploadCompletedAtMs();
+    }
+
+    public void clearRecordingUploadCompleted() {
+        recordingState.clearRecordingUploadCompleted();
+    }
+
     public void startRecording() {
         List<SensorType> sensorsToRecord = recordingState.getSelectedSensors().getValue();
         LOGGER.info("Attempting to start recording. Sensors to record: " + sensorsToRecord);
@@ -83,6 +91,10 @@ public class RecordingViewModel extends ViewModel {
         sensorRepository.stopRecording();
         recordingState.setIsRecording(false);
         sensorCollectionStateManagerRepository.setTaskId("");
+    }
+
+    public void setUseMockLocation(boolean enabled) {
+        sensorRepository.setUseMockLocation(enabled);
     }
 
     public void toggleAllSensors(boolean toggle) {

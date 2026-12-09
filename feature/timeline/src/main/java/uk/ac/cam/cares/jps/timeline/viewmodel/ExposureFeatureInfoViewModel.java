@@ -62,6 +62,10 @@ public class ExposureFeatureInfoViewModel extends ViewModel {
         return exposureFeatureInfoRepository.getCachedTimelineResults(lowerbound, upperbound);
     }
 
+    public void invalidateTimelineResults(long lowerbound, long upperbound) {
+        exposureFeatureInfoRepository.invalidate(lowerbound, upperbound);
+    }
+
     public void getTimelineResults(long lowerbound, long upperbound) {
         final int requestId = activeRequestId.incrementAndGet();
         mainHandler.removeCallbacksAndMessages(null);

@@ -11,6 +11,7 @@ import dagger.Provides;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
+import uk.ac.cam.cares.jps.data.AppPreferenceRepository;
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.sensor.data.SensorCollectionStateManagerRepository;
 import uk.ac.cam.cares.jps.sensor.data.SensorRepository;
@@ -49,8 +50,17 @@ public class SensorModule {
     @Singleton
     public SensorRepository provideSensorRepository(@ApplicationContext Context applicationContext,
                                                     SensorCollectionStateManagerRepository sensorCollectionStateManagerRepository,
-                                                    SensorLocalSource sensorLocalSource) {
-        return new SensorRepository(applicationContext, sensorCollectionStateManagerRepository, sensorLocalSource);
+                                                    SensorLocalSource sensorLocalSource,
+                                                    AppPreferenceRepository appPreferenceRepository,
+                                                    SensorHandlerManager sensorHandlerManager,
+                                                    RecordingState recordingState) {
+        return new SensorRepository(
+                applicationContext,
+                sensorCollectionStateManagerRepository,
+                sensorLocalSource,
+                appPreferenceRepository,
+                sensorHandlerManager,
+                recordingState);
     }
 
     @Provides

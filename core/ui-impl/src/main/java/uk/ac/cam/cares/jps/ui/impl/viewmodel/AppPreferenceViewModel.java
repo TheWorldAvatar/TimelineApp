@@ -36,6 +36,9 @@ public class AppPreferenceViewModel extends ViewModel {
     private final MutableLiveData<Boolean> _locationPermissionPrompted = new MutableLiveData<>(null);
     private final LiveData<Boolean> locationPermissionPrompted = _locationPermissionPrompted;
 
+    private final MutableLiveData<Boolean> _useMockLocation = new MutableLiveData<>(false);
+    private final LiveData<Boolean> useMockLocation = _useMockLocation;
+
     private final MutableLiveData<String> _accountError = new MutableLiveData<>("");
     private final LiveData<String> accountError = _accountError;
 
@@ -69,6 +72,7 @@ public class AppPreferenceViewModel extends ViewModel {
         loadSkipTooltips();
         loadUploadDuration();
         loadLocationPermissionPrompted();
+        loadUseMockLocation();
     }
 
     private void loadAutoStart() {
@@ -151,6 +155,26 @@ public class AppPreferenceViewModel extends ViewModel {
         appPreferenceRepository.setLocationPermissionPrompted(true);
     }
 
+    public void loadUseMockLocation() {
+        appPreferenceRepository.getUseMockLocation(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(Boolean result) {
+                _useMockLocation.postValue(Boolean.TRUE.equals(result));
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                _accountError.postValue("Account error.");
+            }
+        });
+    }
+
+    public void setUseMockLocation(Boolean val) {
+        boolean enabled = Boolean.TRUE.equals(val);
+        _useMockLocation.setValue(enabled);
+        appPreferenceRepository.setUseMockLocation(enabled);
+    }
+
     public void setAccountError(String error) {
         _accountError.setValue(error);
     }
@@ -169,6 +193,10 @@ public class AppPreferenceViewModel extends ViewModel {
 
     public LiveData<Boolean> getLocationPermissionPrompted() {
         return locationPermissionPrompted;
+    }
+
+    public LiveData<Boolean> getUseMockLocation() {
+        return useMockLocation;
     }
 
     public LiveData<String> getAccountError() {

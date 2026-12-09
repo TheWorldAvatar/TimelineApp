@@ -11,6 +11,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
@@ -21,13 +22,22 @@ import com.mapbox.bindgen.Expected;
 import com.mapbox.bindgen.None;
 import com.mapbox.bindgen.Value;
 import com.mapbox.geojson.Feature;
+import com.mapbox.geojson.Geometry;
+import com.mapbox.geojson.GeometryCollection;
+import com.mapbox.geojson.LineString;
+import com.mapbox.geojson.MultiLineString;
+import com.mapbox.geojson.MultiPoint;
+import com.mapbox.geojson.MultiPolygon;
 import com.mapbox.geojson.Point;
+import com.mapbox.geojson.Polygon;
 import com.mapbox.maps.CameraOptions;
 import com.mapbox.maps.CoordinateBounds;
 import com.mapbox.maps.EdgeInsets;
 import com.mapbox.maps.LayerPosition;
 import com.mapbox.maps.MapView;
+import com.mapbox.maps.MapboxMap;
 import com.mapbox.maps.QueriedFeature;
+import com.mapbox.maps.QueriedRenderedFeature;
 import com.mapbox.maps.RenderedQueryGeometry;
 import com.mapbox.maps.RenderedQueryOptions;
 import com.mapbox.maps.ScreenBox;
@@ -43,18 +53,23 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
@@ -68,6 +83,8 @@ public class TrajectoryManager {
     private final TrajectoryViewModel trajectoryViewModel;
 
     private final NormalBottomSheetViewModel normalBottomSheetViewModel;
+    private final ExposureBufferViewModel exposureBufferViewModel;
+    private final ExposureFeatureInfoViewModel exposureFeatureInfoViewModel;
     private final Logger LOGGER = Logger.getLogger(TrajectoryManager.class);
     private final List<String> layerNames = new ArrayList<>();
     private final Map<String, String> activityColors = new HashMap<>();
@@ -87,8 +104,22 @@ public class TrajectoryManager {
     private final DisplayOptionsViewModel displayOptionsViewModel;
     private final MapView mapView;                   // needed by setTrajectoryVisible() outside the constructor
     private boolean trajectoryVisible = true;
+    private boolean clickListenerRegistered = false;
     private final TripAgentViewModel tripAgentViewModel;
+    private long lastHandledTripsCompletionMs = 0L;
+    private long lastHandledCompletionMs = 0L;
+    private LocalDate pendingAutoRefreshDate = null;
+    private TrajectorySegment pendingReselectSegment = null;
+    private boolean hadEmptyTrajectoryBeforeRefresh = false;
+    private boolean suppressNextSelectionCameraReset = false;
+    private boolean suppressNextDeselectionCameraReset = false;
+    private TrajectorySegment lastObservedClickedSegment = null;
+    private boolean autoFitForCurrentSelection = false;
+    private int lastFittedSummaryBottom = -1;
+    private Runnable pendingSummaryCameraFit = null;
     private static final String HIGHLIGHT_SOURCE = "highlight_source";
+    private static final String BUFFER_FILL_LAYER_ID = "exposure_buffer_fill";
+    private static final String BUFFER_OUTLINE_LAYER_ID = "exposure_buffer_outline";
     private static final double ACTIVITY_FADE_OPACITY = 0.3;     // other activity segments while one is selected
     private static final double MATCH_TOLERANCE = 0.0001;         // ~11 m; activity points sit on the trips geometry
     private String activityGeojsonPainted;                        // normalised GeoJSON currently in the activity layer
@@ -106,6 +137,8 @@ public class TrajectoryManager {
     public TrajectoryManager(Fragment fragment, MapView mapView) {
         trajectoryViewModel = new ViewModelProvider(fragment).get(TrajectoryViewModel.class);
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
+        exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
+        exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
         tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
         RecordingViewModel recordingViewModel = new ViewModelProvider(fragment).get(RecordingViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
@@ -131,7 +164,7 @@ public class TrajectoryManager {
                 fragment.getViewLifecycleOwner(),
                 tripAgentViewModel,
                 normalBottomSheetViewModel,
-                recordingViewModel.getIsRecording()
+                recordingViewModel
         );
 
         // "Run Calculation" button on the Developer Options screen (DisplayOptionsFragment, feature:user).
@@ -154,6 +187,24 @@ public class TrajectoryManager {
         tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(),
                 running -> displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
 
+        // Fetch trajectory & dates as soon as the trip agent finishes creating trips
+        tripAgentViewModel.tripsCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledTripsCompletionMs) {
+                return;
+            }
+            lastHandledTripsCompletionMs = completion.completedAtMs;
+            handleTripsCompleted(completion);
+        });
+
+        // Automatically refresh trajectory & dates after the calculation agent finishes running
+        tripAgentViewModel.calculationCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
+                return;
+            }
+            lastHandledCompletionMs = completion.completedAtMs;
+            handleCalculationCompleted(completion);
+        });
+
         // failures were never surfaced anywhere; show them so a failing agent call is visible
         tripAgentViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
             if (error != null) {
@@ -165,10 +216,14 @@ public class TrajectoryManager {
         legendRoot = fragment.requireView();
         setupLegendToggle();
         setupLegendPositionListener(fragment.getViewLifecycleOwner());
+        setupSummaryCameraFitListener(fragment.getViewLifecycleOwner());
 
         // start from whatever was already chosen (the ViewModel outlives this manager)
         colorMode = toColorMode(displayOptionsViewModel.getTrajectoryView());
         updateModeUi();
+
+        // Register click listener and selection observer once for the view lifecycle
+        addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
 
         // activity-split data arrives separately, only when Activity mode needs it
         trajectoryViewModel.activityTrajectory.observe(fragment.getViewLifecycleOwner(), data -> {
@@ -208,24 +263,116 @@ public class TrajectoryManager {
         });
 
         trajectoryViewModel.trajectory.observe(fragment.getViewLifecycleOwner(), trajectoryByDate -> {
-            trajectoryViewModel.removeAllClicked();
-            if (!trajectoryByDate.getDate().equals(normalBottomSheetViewModel.selectedDate.getValue())) {
+            LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+            if (!trajectoryByDate.getDate().equals(selectedDate)) {
+                if (lastObservedClickedSegment != null) {
+                    suppressNextDeselectionCameraReset = true;
+                }
+                trajectoryViewModel.removeAllClicked();
                 trajectoryViewModel.setFetching(true);
                 return;
             }
+
+            boolean isAutoRefresh = pendingAutoRefreshDate != null
+                    && pendingAutoRefreshDate.equals(trajectoryByDate.getDate());
+            TrajectorySegment reselectCandidate = isAutoRefresh ? pendingReselectSegment : null;
+            boolean wasEmptyBeforeRefresh = hadEmptyTrajectoryBeforeRefresh;
+            pendingAutoRefreshDate = null;
+            pendingReselectSegment = null;
+            hadEmptyTrajectoryBeforeRefresh = false;
+
+            boolean willReselect = false;
+            if (reselectCandidate != null) {
+                for (TrajectorySegment seg : trajectoryByDate.getTrajectorySegments()) {
+                    if (seg.getId() == reselectCandidate.getId()
+                            && Objects.equals(seg.getSessionId(), reselectCandidate.getSessionId())) {
+                        willReselect = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!willReselect) {
+                if (lastObservedClickedSegment != null) {
+                    suppressNextDeselectionCameraReset = true;
+                }
+                trajectoryViewModel.removeAllClicked();
+            }
+
             currentTrajectory = trajectoryByDate;
             activityTrajectory = null;
             activityFetchDate = null;
 
+            final boolean keepSelection = willReselect;
             mapView.getMapboxMap().getStyle(style -> {
                 paintCurrentTrajectory(style);
-                if (!trajectoryByDate.getTrajectoryStr().isEmpty()) {
-                    addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
+                if (keepSelection) {
+                    applySelection(style, trajectoryViewModel.clickedSegment.getValue());
                 }
             });
 
-            resetCameraCentre(mapView, trajectoryByDate);
+            if (willReselect) {
+                suppressNextSelectionCameraReset = true;
+                trajectoryViewModel.setClickedSegment(reselectCandidate.getId(), reselectCandidate.getSessionId());
+            } else if (!isAutoRefresh || wasEmptyBeforeRefresh) {
+                resetCameraCentre(mapView, trajectoryByDate);
+            }
         });
+    }
+
+    private void handleTripsCompleted(TripAgentViewModel.TripCompletion completion) {
+        LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
+        if (targetDate == null) {
+            return;
+        }
+
+        normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
+
+        if (targetDate.equals(selectedDate)) {
+            pendingAutoRefreshDate = targetDate;
+            pendingReselectSegment = trajectoryViewModel.clickedSegment.getValue();
+            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
+                    || currentTrajectory.getTrajectoryStr() == null
+                    || currentTrajectory.getTrajectoryStr().isEmpty();
+            activityTrajectory = null;
+            activityFetchDate = null;
+            trajectoryViewModel.refreshTrajectory(targetDate);
+        }
+    }
+
+    private void handleCalculationCompleted(TripAgentViewModel.CalculationCompletion completion) {
+        LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
+        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
+        if (targetDate == null) {
+            return;
+        }
+
+        // Invalidate cached per-segment exposure metrics so fresh scores load when tapped or viewed
+        if (completion.exposureUpdated && currentTrajectory != null
+                && targetDate.equals(currentTrajectory.getDate())) {
+            for (TrajectorySegment seg : currentTrajectory.getTrajectorySegments()) {
+                exposureFeatureInfoViewModel.invalidateTimelineResults(seg.getStartTime(), seg.getEndTime());
+            }
+        }
+        TrajectorySegment currentlyClicked = trajectoryViewModel.clickedSegment.getValue();
+        if (completion.exposureUpdated && currentlyClicked != null) {
+            exposureFeatureInfoViewModel.invalidateTimelineResults(
+                    currentlyClicked.getStartTime(), currentlyClicked.getEndTime());
+        }
+
+        normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
+
+        if (targetDate.equals(selectedDate)) {
+            pendingAutoRefreshDate = targetDate;
+            pendingReselectSegment = currentlyClicked;
+            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
+                    || currentTrajectory.getTrajectoryStr() == null
+                    || currentTrajectory.getTrajectoryStr().isEmpty();
+            activityTrajectory = null;
+            activityFetchDate = null;
+            trajectoryViewModel.refreshTrajectory(targetDate);
+        }
     }
 
     private void setupLegendToggle() {
@@ -260,6 +407,78 @@ public class TrajectoryManager {
         });
     }
 
+    private void setupSummaryCameraFitListener(LifecycleOwner owner) {
+        if (legendRoot == null) {
+            return;
+        }
+        View tripDetailBubble = legendRoot.findViewById(R.id.trip_detail_bubble);
+        if (tripDetailBubble == null) {
+            return;
+        }
+        float density = legendRoot.getResources().getDisplayMetrics().density;
+        View.OnLayoutChangeListener layoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (!autoFitForCurrentSelection
+                    || v.getVisibility() != View.VISIBLE
+                    || v.getHeight() <= 0
+                    || bottom <= 0) {
+                return;
+            }
+            if (trajectoryViewModel.clickedSegment.getValue() == null) {
+                return;
+            }
+            if (lastFittedSummaryBottom < 0 || Math.abs(bottom - lastFittedSummaryBottom) > 8f * density) {
+                scheduleSelectedTrajectoryCameraFit();
+            }
+        };
+        tripDetailBubble.addOnLayoutChangeListener(layoutListener);
+        owner.getLifecycle().addObserver(new DefaultLifecycleObserver() {
+            @Override
+            public void onDestroy(@NonNull LifecycleOwner lifecycleOwner) {
+                tripDetailBubble.removeOnLayoutChangeListener(layoutListener);
+                cancelPendingSummaryCameraFit();
+            }
+        });
+    }
+
+    private void cancelPendingSummaryCameraFit() {
+        if (pendingSummaryCameraFit != null) {
+            mapView.removeCallbacks(pendingSummaryCameraFit);
+            pendingSummaryCameraFit = null;
+        }
+    }
+
+    private void scheduleSelectedTrajectoryCameraFit() {
+        cancelPendingSummaryCameraFit();
+        pendingSummaryCameraFit = () -> {
+            pendingSummaryCameraFit = null;
+            if (!autoFitForCurrentSelection) {
+                return;
+            }
+            TrajectorySegment selected = trajectoryViewModel.clickedSegment.getValue();
+            if (selected == null) {
+                return;
+            }
+            View tripDetailBubble = legendRoot != null ? legendRoot.findViewById(R.id.trip_detail_bubble) : null;
+            if (tripDetailBubble != null
+                    && tripDetailBubble.getVisibility() == View.VISIBLE
+                    && tripDetailBubble.getHeight() <= 0) {
+                // Wait for the summary bubble's layout pass; OnLayoutChangeListener will refit once measured.
+                return;
+            }
+            lastFittedSummaryBottom = (tripDetailBubble != null && tripDetailBubble.getVisibility() == View.VISIBLE)
+                    ? tripDetailBubble.getBottom()
+                    : 0;
+            if (selected.getBbox() != null && selected.getBbox().length() >= 4) {
+                resetCameraCentre(mapView, selected.getBbox());
+            } else if (currentTrajectory != null
+                    && currentTrajectory.getTrajectoryStr() != null
+                    && !currentTrajectory.getTrajectoryStr().isEmpty()) {
+                resetCameraCentre(mapView, currentTrajectory);
+            }
+        };
+        mapView.post(pendingSummaryCameraFit);
+    }
+
     private void setupLegendPositionListener(LifecycleOwner owner) {
         if (legendRoot == null) {
             return;
@@ -273,7 +492,6 @@ public class TrajectoryManager {
 
         View.OnLayoutChangeListener layoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 positionLegendCard(legendCard);
-
         legendCard.addOnLayoutChangeListener(layoutListener);
         bottomSheet.addOnLayoutChangeListener(layoutListener);
         if (recordingFab != null) {
@@ -373,6 +591,9 @@ public class TrajectoryManager {
     }
 
     private void applyTrajectoryVisibility(Style style) {
+        if (style == null) {
+            return;
+        }
         String visibility = trajectoryVisible ? "visible" : "none";
         if (layerId != null && style.styleLayerExists(layerId)) {
             style.setStyleLayerProperty(layerId, "visibility", Value.valueOf(visibility));
@@ -380,6 +601,12 @@ public class TrajectoryManager {
         // The yellow highlight of a clicked segment is a separate layer, hide it too.
         if (style.styleLayerExists("highlight_layer")) {
             style.setStyleLayerProperty("highlight_layer", "visibility", Value.valueOf(visibility));
+        }
+        if (style.styleLayerExists(BUFFER_FILL_LAYER_ID)) {
+            style.setStyleLayerProperty(BUFFER_FILL_LAYER_ID, "visibility", Value.valueOf(visibility));
+        }
+        if (style.styleLayerExists(BUFFER_OUTLINE_LAYER_ID)) {
+            style.setStyleLayerProperty(BUFFER_OUTLINE_LAYER_ID, "visibility", Value.valueOf(visibility));
         }
     }
 
@@ -391,47 +618,227 @@ public class TrajectoryManager {
     }
 
     /**
-     * Adds a click listener to detect which trajectory segment was clicked.
+     * Adds a click listener to detect dataset markers/polygons and trajectory segments.
      */
     private void addTrajectoryClickListener(MapView mapView, String selectedColor, LifecycleOwner lifecycleOwner) {
+        if (clickListenerRegistered) {
+            return;
+        }
+        clickListenerRegistered = true;
+
         GesturesPlugin gesturesPlugin = GesturesUtils.getGestures(mapView);
 
         gesturesPlugin.addOnMapClickListener(point -> {
-
             Log.d("TrajectoryClick", "Map clicked at: " + point.longitude() + ", " + point.latitude());
 
-            ScreenCoordinate screenPoint = mapView.getMapboxMap().pixelForCoordinate(point);
+            Set<String> queryLayers = new LinkedHashSet<>();
+            List<String> datasetLayers = exposureBufferViewModel.getTappableDatasetLayersValue();
+            if (datasetLayers != null) {
+                queryLayers.addAll(datasetLayers);
+            }
+            if (this.layerId != null && !this.layerId.isEmpty()
+                    && currentTrajectory != null
+                    && !currentTrajectory.getTrajectoryStr().isEmpty()) {
+                queryLayers.add(this.layerId);
+            }
+
+            if (queryLayers.isEmpty()) {
+                if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                    exposureBufferViewModel.clearTappedFeature();
+                } else {
+                    trajectoryViewModel.setClickedSegment(null, null);
+                }
+                return true;
+            }
+
+            float density = mapView.getResources().getDisplayMetrics().density;
+            double maxTrajectoryDistPx = Math.max(20.0, 18.0 * density);
+            double maxPointDistPx = Math.max(16.0, 14.0 * density);
+            double maxPolygonDistPx = 4.0 * density;
+            double pointMarkerVisualRadiusPx = 6.5 * density;
+            double overlapTieEpsPx = 2.5 * density;
+
+            MapboxMap mapboxMap = mapView.getMapboxMap();
+            ScreenCoordinate screenPoint = mapboxMap.pixelForCoordinate(point);
             ScreenBox screenBox = new ScreenBox(
-                    new ScreenCoordinate(screenPoint.getX() - 20, screenPoint.getY() - 20),
-                    new ScreenCoordinate(screenPoint.getX() + 20, screenPoint.getY() + 20)
+                    new ScreenCoordinate(screenPoint.getX() - maxTrajectoryDistPx, screenPoint.getY() - maxTrajectoryDistPx),
+                    new ScreenCoordinate(screenPoint.getX() + maxTrajectoryDistPx, screenPoint.getY() + maxTrajectoryDistPx)
             );
 
-            mapView.getMapboxMap().queryRenderedFeatures(
+            mapboxMap.queryRenderedFeatures(
                     new RenderedQueryGeometry(screenBox),
-                    new RenderedQueryOptions(List.of(this.layerId), null),
+                    new RenderedQueryOptions(new ArrayList<>(queryLayers), null),
                     result -> {
-                        if (result.getValue() != null && !result.getValue().isEmpty()) {
-                            QueriedFeature clickedFeature = result.getValue().get(0).getQueriedFeature();
-                            Feature feature = clickedFeature.getFeature();
+                        List<QueriedRenderedFeature> hits = result.getValue();
+                        if (hits == null || hits.isEmpty()) {
+                            if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                                exposureBufferViewModel.clearTappedFeature();
+                            } else {
+                                trajectoryViewModel.setClickedSegment(null, null);
+                            }
+                            return;
+                        }
+
+                        Feature bestPointHit = null;
+                        double bestPointDistPx = Double.MAX_VALUE;
+                        Feature bestPolygonHit = null;
+                        double bestPolygonDistPx = Double.MAX_VALUE;
+                        List<TrajectoryHitCandidate> trajectoryCandidates = new ArrayList<>();
+
+                        for (QueriedRenderedFeature queriedRenderedFeature : hits) {
+                            QueriedFeature queriedFeature = queriedRenderedFeature.getQueriedFeature();
+                            Feature candidate = queriedFeature != null ? queriedFeature.getFeature() : null;
+                            if (candidate == null) {
+                                continue;
+                            }
+
+                            if (candidate.hasProperty("_dataset_id") && candidate.hasProperty("_feature_idx")) {
+                                String geomKind = readStringProperty(candidate, "_geom_kind");
+                                double distPx = distanceToFeaturePx(mapboxMap, screenPoint, candidate);
+                                if ("point".equalsIgnoreCase(geomKind)) {
+                                    if (distPx <= maxPointDistPx && distPx < bestPointDistPx) {
+                                        bestPointDistPx = distPx;
+                                        bestPointHit = candidate;
+                                    }
+                                } else {
+                                    if (distPx <= maxPolygonDistPx && distPx < bestPolygonDistPx) {
+                                        bestPolygonDistPx = distPx;
+                                        bestPolygonHit = candidate;
+                                    }
+                                }
+                            } else {
+                                double distPx = distanceToTrajectoryFeaturePx(mapboxMap, screenPoint, candidate);
+                                if (distPx <= maxTrajectoryDistPx) {
+                                    trajectoryCandidates.add(new TrajectoryHitCandidate(candidate, distPx));
+                                }
+                            }
+                        }
+
+                        TrajectorySegment currentlySelected = trajectoryViewModel.clickedSegment.getValue();
+                        TrajectorySegment chosenTripSegment = null;
+                        Feature chosenTripFeature = null;
+                        double chosenTrajDistPx = Double.MAX_VALUE;
+
+                        if (!trajectoryCandidates.isEmpty()
+                                && currentTrajectory != null
+                                && !currentTrajectory.getTrajectoryStr().isEmpty()) {
+                            trajectoryCandidates.sort((a, b) -> Double.compare(a.distPx, b.distPx));
+                            double closestDistPx = trajectoryCandidates.get(0).distPx;
 
                             if (paintedActivity) {
-                                TrajectorySegment tripSegment = resolveTripSegment(feature, point);
-                                if (tripSegment != null) {
-                                    trajectoryViewModel.setClickedSegment(tripSegment.getId(), tripSegment.getSessionId());
-                                } else {
-                                    trajectoryViewModel.setClickedSegment(null, null);
+                                List<TrajectoryHitCandidate> bestOverlapHits = new ArrayList<>();
+                                for (TrajectoryHitCandidate item : trajectoryCandidates) {
+                                    if (item.distPx <= closestDistPx + overlapTieEpsPx) {
+                                        bestOverlapHits.add(item);
+                                    } else {
+                                        break;
+                                    }
                                 }
+
+                                TrajectorySegment bestNonSelectedSeg = null;
+                                double bestNonSelectedDist = Double.MAX_VALUE;
+                                TrajectorySegment bestSelectedSeg = null;
+                                double bestSelectedDist = Double.MAX_VALUE;
+
+                                for (TrajectoryHitCandidate item : bestOverlapHits) {
+                                    TrajectorySegment resolved = resolveTripSegment(item.feature, point);
+                                    if (resolved == null) {
+                                        continue;
+                                    }
+                                    boolean isAlreadySelected = isSameSegment(resolved, currentlySelected);
+                                    if (!isAlreadySelected && item.distPx < bestNonSelectedDist) {
+                                        bestNonSelectedDist = item.distPx;
+                                        bestNonSelectedSeg = resolved;
+                                    } else if (isAlreadySelected && item.distPx < bestSelectedDist) {
+                                        bestSelectedDist = item.distPx;
+                                        bestSelectedSeg = resolved;
+                                    }
+                                }
+
+                                if (bestNonSelectedSeg != null) {
+                                    chosenTripSegment = bestNonSelectedSeg;
+                                    chosenTrajDistPx = bestNonSelectedDist;
+                                } else if (bestSelectedSeg != null) {
+                                    chosenTripSegment = bestSelectedSeg;
+                                    chosenTrajDistPx = bestSelectedDist;
+                                }
+                            } else {
+                                Feature bestNonSelectedFeature = null;
+                                double bestNonSelectedDist = Double.MAX_VALUE;
+                                Feature bestSelectedFeature = null;
+                                double bestSelectedDist = Double.MAX_VALUE;
+
+                                for (TrajectoryHitCandidate item : trajectoryCandidates) {
+                                    if (item.distPx > closestDistPx + overlapTieEpsPx) {
+                                        break;
+                                    }
+                                    Integer segId = readIntProperty(item.feature, "id");
+                                    String sessId = readStringProperty(item.feature, "session_id");
+                                    if (segId == null || sessId == null) {
+                                        continue;
+                                    }
+                                    boolean isAlreadySelected = currentlySelected != null
+                                            && currentlySelected.getId() == segId
+                                            && Objects.equals(currentlySelected.getSessionId(), sessId);
+                                    if (!isAlreadySelected && item.distPx < bestNonSelectedDist) {
+                                        bestNonSelectedDist = item.distPx;
+                                        bestNonSelectedFeature = item.feature;
+                                    } else if (isAlreadySelected && item.distPx < bestSelectedDist) {
+                                        bestSelectedDist = item.distPx;
+                                        bestSelectedFeature = item.feature;
+                                    }
+                                }
+
+                                if (bestNonSelectedFeature != null) {
+                                    chosenTripFeature = bestNonSelectedFeature;
+                                    chosenTrajDistPx = bestNonSelectedDist;
+                                } else if (bestSelectedFeature != null) {
+                                    chosenTripFeature = bestSelectedFeature;
+                                    chosenTrajDistPx = bestSelectedDist;
+                                }
+                            }
+                        }
+
+                        boolean hasTrajectoryChoice = chosenTripSegment != null || chosenTripFeature != null;
+                        boolean pointBeatsTrajectory = bestPointHit != null && (
+                                !hasTrajectoryChoice
+                                        || bestPointDistPx < chosenTrajDistPx
+                                        || (bestPointDistPx <= pointMarkerVisualRadiusPx
+                                        && bestPointDistPx <= chosenTrajDistPx + 3.0 * density)
+                        );
+
+                        // Priority 1: dataset point markers when closer (or tapped directly on the dot)
+                        if (pointBeatsTrajectory && dispatchDatasetHit(bestPointHit)) {
+                            return;
+                        }
+
+                        // Priority 2: closest trajectory segment
+                        if (hasTrajectoryChoice) {
+                            exposureBufferViewModel.clearTappedFeature();
+                            if (paintedActivity) {
+                                trajectoryViewModel.setClickedSegment(
+                                        chosenTripSegment.getId(), chosenTripSegment.getSessionId());
                                 return;
                             }
 
-                            Integer segmentId = feature.hasProperty("id") ? feature.getNumberProperty("id").intValue() : null;
-                            String sessionId = feature.hasProperty("session_id") ? feature.getStringProperty("session_id") : null;
-
+                            Integer segmentId = readIntProperty(chosenTripFeature, "id");
+                            String sessionId = readStringProperty(chosenTripFeature, "session_id");
                             if (segmentId != null && sessionId != null) {
                                 trajectoryViewModel.setClickedSegment(segmentId, sessionId);
                             } else {
                                 trajectoryViewModel.setClickedSegment(null, null);
                             }
+                            return;
+                        }
+
+                        // Priority 3: dataset polygon layers (e.g. dengue clusters)
+                        if (bestPolygonHit != null && dispatchDatasetHit(bestPolygonHit)) {
+                            return;
+                        }
+
+                        // Fallback: treat as empty map tap
+                        if (exposureBufferViewModel.getTappedFeatureValue() != null) {
+                            exposureBufferViewModel.clearTappedFeature();
                         } else {
                             trajectoryViewModel.setClickedSegment(null, null);
                         }
@@ -442,11 +849,305 @@ public class TrajectoryManager {
         });
 
         trajectoryViewModel.clickedSegment.observe(lifecycleOwner, clickedSegment -> {
+            TrajectorySegment previouslySelected = lastObservedClickedSegment;
+            lastObservedClickedSegment = clickedSegment;
             applySelection(mapView.getMapboxMap().getStyle(), clickedSegment);
             if (clickedSegment != null) {
-                resetCameraCentre(mapView, clickedSegment.getBbox());
+                suppressNextDeselectionCameraReset = false;
+                if (suppressNextSelectionCameraReset) {
+                    suppressNextSelectionCameraReset = false;
+                    autoFitForCurrentSelection = false;
+                } else {
+                    autoFitForCurrentSelection = true;
+                    lastFittedSummaryBottom = -1;
+                    scheduleSelectedTrajectoryCameraFit();
+                }
+            } else {
+                autoFitForCurrentSelection = false;
+                lastFittedSummaryBottom = -1;
+                cancelPendingSummaryCameraFit();
+                suppressNextSelectionCameraReset = false;
+                if (suppressNextDeselectionCameraReset) {
+                    suppressNextDeselectionCameraReset = false;
+                } else if (previouslySelected != null
+                        && currentTrajectory != null
+                        && currentTrajectory.getTrajectoryStr() != null
+                        && !currentTrajectory.getTrajectoryStr().isEmpty()
+                        && Objects.equals(currentTrajectory.getDate(), normalBottomSheetViewModel.selectedDate.getValue())) {
+                    mapView.post(() -> resetCameraCentre(mapView, currentTrajectory));
+                }
             }
         });
+    }
+
+    private static final class TrajectoryHitCandidate {
+        final Feature feature;
+        final double distPx;
+
+        TrajectoryHitCandidate(Feature feature, double distPx) {
+            this.feature = feature;
+            this.distPx = distPx;
+        }
+    }
+
+    private boolean isSameSegment(@Nullable TrajectorySegment a, @Nullable TrajectorySegment b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.getId() == b.getId() && Objects.equals(a.getSessionId(), b.getSessionId());
+    }
+
+    private double distanceToFeaturePx(MapboxMap mapboxMap, ScreenCoordinate tap, Feature feature) {
+        Geometry geometry = feature != null ? feature.geometry() : null;
+        return distanceToGeometryPx(mapboxMap, tap, geometry);
+    }
+
+    private double distanceToTrajectoryFeaturePx(MapboxMap mapboxMap, ScreenCoordinate tap, Feature feature) {
+        double distPx = distanceToFeaturePx(mapboxMap, tap, feature);
+        if (distPx < Double.MAX_VALUE || currentTrajectory == null || paintedActivity) {
+            return distPx;
+        }
+        Integer segmentId = readIntProperty(feature, "id");
+        String sessionId = readStringProperty(feature, "session_id");
+        if (segmentId == null || sessionId == null) {
+            return Double.MAX_VALUE;
+        }
+        for (TrajectorySegment segment : currentTrajectory.getTrajectorySegments()) {
+            if (segment.getId() == segmentId && Objects.equals(segment.getSessionId(), sessionId)) {
+                return distanceToJsonGeometryPx(mapboxMap, tap, segment.getGeom());
+            }
+        }
+        return Double.MAX_VALUE;
+    }
+
+    private double distanceToGeometryPx(MapboxMap mapboxMap, ScreenCoordinate tap, @Nullable Geometry geometry) {
+        if (geometry == null) {
+            return Double.MAX_VALUE;
+        }
+        if (geometry instanceof Point) {
+            ScreenCoordinate pt = mapboxMap.pixelForCoordinate((Point) geometry);
+            return Math.hypot(tap.getX() - pt.getX(), tap.getY() - pt.getY());
+        }
+        if (geometry instanceof MultiPoint) {
+            double best = Double.MAX_VALUE;
+            for (Point p : ((MultiPoint) geometry).coordinates()) {
+                ScreenCoordinate pt = mapboxMap.pixelForCoordinate(p);
+                best = Math.min(best, Math.hypot(tap.getX() - pt.getX(), tap.getY() - pt.getY()));
+            }
+            return best;
+        }
+        if (geometry instanceof LineString) {
+            return distanceToLinePointsPx(mapboxMap, tap, ((LineString) geometry).coordinates());
+        }
+        if (geometry instanceof MultiLineString) {
+            double best = Double.MAX_VALUE;
+            for (List<Point> line : ((MultiLineString) geometry).coordinates()) {
+                best = Math.min(best, distanceToLinePointsPx(mapboxMap, tap, line));
+            }
+            return best;
+        }
+        if (geometry instanceof Polygon) {
+            return distanceToPolygonPx(mapboxMap, tap, (Polygon) geometry);
+        }
+        if (geometry instanceof MultiPolygon) {
+            double best = Double.MAX_VALUE;
+            for (Polygon poly : ((MultiPolygon) geometry).polygons()) {
+                best = Math.min(best, distanceToPolygonPx(mapboxMap, tap, poly));
+            }
+            return best;
+        }
+        if (geometry instanceof GeometryCollection) {
+            double best = Double.MAX_VALUE;
+            for (Geometry child : ((GeometryCollection) geometry).geometries()) {
+                best = Math.min(best, distanceToGeometryPx(mapboxMap, tap, child));
+            }
+            return best;
+        }
+        return Double.MAX_VALUE;
+    }
+
+    private double distanceToLinePointsPx(MapboxMap mapboxMap, ScreenCoordinate tap, List<Point> points) {
+        if (points == null || points.isEmpty()) {
+            return Double.MAX_VALUE;
+        }
+        if (points.size() == 1) {
+            ScreenCoordinate pt = mapboxMap.pixelForCoordinate(points.get(0));
+            return Math.hypot(tap.getX() - pt.getX(), tap.getY() - pt.getY());
+        }
+        double best = Double.MAX_VALUE;
+        ScreenCoordinate prev = mapboxMap.pixelForCoordinate(points.get(0));
+        for (int i = 1; i < points.size(); i++) {
+            ScreenCoordinate curr = mapboxMap.pixelForCoordinate(points.get(i));
+            best = Math.min(best, distanceToSegment(
+                    tap.getX(), tap.getY(),
+                    prev.getX(), prev.getY(),
+                    curr.getX(), curr.getY()));
+            prev = curr;
+        }
+        return best;
+    }
+
+    private double distanceToPolygonPx(MapboxMap mapboxMap, ScreenCoordinate tap, Polygon polygon) {
+        List<List<Point>> rings = polygon.coordinates();
+        if (rings == null || rings.isEmpty()) {
+            return Double.MAX_VALUE;
+        }
+        List<List<ScreenCoordinate>> screenRings = new ArrayList<>(rings.size());
+        for (List<Point> ring : rings) {
+            List<ScreenCoordinate> projected = new ArrayList<>(ring.size());
+            for (Point p : ring) {
+                projected.add(mapboxMap.pixelForCoordinate(p));
+            }
+            screenRings.add(projected);
+        }
+        if (pointInScreenPolygon(tap, screenRings)) {
+            return 0.0;
+        }
+        double best = Double.MAX_VALUE;
+        for (List<ScreenCoordinate> ring : screenRings) {
+            best = Math.min(best, distanceToScreenRing(tap, ring));
+        }
+        return best;
+    }
+
+    private boolean pointInScreenPolygon(ScreenCoordinate tap, List<List<ScreenCoordinate>> rings) {
+        if (rings.isEmpty() || !pointInScreenRing(tap, rings.get(0))) {
+            return false;
+        }
+        for (int i = 1; i < rings.size(); i++) {
+            if (pointInScreenRing(tap, rings.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean pointInScreenRing(ScreenCoordinate tap, List<ScreenCoordinate> ring) {
+        if (ring.size() < 3) {
+            return false;
+        }
+        boolean inside = false;
+        double x = tap.getX();
+        double y = tap.getY();
+        for (int i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+            double xi = ring.get(i).getX();
+            double yi = ring.get(i).getY();
+            double xj = ring.get(j).getX();
+            double yj = ring.get(j).getY();
+            boolean intersect = ((yi > y) != (yj > y))
+                    && (x < (xj - xi) * (y - yi) / ((yj - yi) == 0.0 ? 1e-12 : (yj - yi)) + xi);
+            if (intersect) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    private double distanceToScreenRing(ScreenCoordinate tap, List<ScreenCoordinate> ring) {
+        if (ring.isEmpty()) {
+            return Double.MAX_VALUE;
+        }
+        if (ring.size() == 1) {
+            ScreenCoordinate pt = ring.get(0);
+            return Math.hypot(tap.getX() - pt.getX(), tap.getY() - pt.getY());
+        }
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < ring.size(); i++) {
+            ScreenCoordinate a = ring.get(i);
+            ScreenCoordinate b = ring.get((i + 1) % ring.size());
+            best = Math.min(best, distanceToSegment(
+                    tap.getX(), tap.getY(),
+                    a.getX(), a.getY(),
+                    b.getX(), b.getY()));
+        }
+        return best;
+    }
+
+    private double distanceToJsonGeometryPx(MapboxMap mapboxMap, ScreenCoordinate tap, @Nullable JSONObject geom) {
+        if (geom == null) {
+            return Double.MAX_VALUE;
+        }
+        try {
+            String type = geom.optString("type");
+            JSONArray coordinates = geom.getJSONArray("coordinates");
+            if ("LineString".equals(type)) {
+                return distanceToJsonLinePx(mapboxMap, tap, coordinates);
+            }
+            if ("MultiLineString".equals(type)) {
+                double best = Double.MAX_VALUE;
+                for (int i = 0; i < coordinates.length(); i++) {
+                    best = Math.min(best, distanceToJsonLinePx(mapboxMap, tap, coordinates.getJSONArray(i)));
+                }
+                return best;
+            }
+            if ("Point".equals(type)) {
+                ScreenCoordinate pt = mapboxMap.pixelForCoordinate(
+                        Point.fromLngLat(coordinates.getDouble(0), coordinates.getDouble(1)));
+                return Math.hypot(tap.getX() - pt.getX(), tap.getY() - pt.getY());
+            }
+        } catch (JSONException e) {
+            LOGGER.debug("Could not read segment geometry for screen-space hit scoring");
+        }
+        return Double.MAX_VALUE;
+    }
+
+    private double distanceToJsonLinePx(MapboxMap mapboxMap, ScreenCoordinate tap, JSONArray line) throws JSONException {
+        if (line.length() == 0) {
+            return Double.MAX_VALUE;
+        }
+        JSONArray first = line.getJSONArray(0);
+        ScreenCoordinate prev = mapboxMap.pixelForCoordinate(
+                Point.fromLngLat(first.getDouble(0), first.getDouble(1)));
+        if (line.length() == 1) {
+            return Math.hypot(tap.getX() - prev.getX(), tap.getY() - prev.getY());
+        }
+        double best = Double.MAX_VALUE;
+        for (int i = 1; i < line.length(); i++) {
+            JSONArray coord = line.getJSONArray(i);
+            ScreenCoordinate curr = mapboxMap.pixelForCoordinate(
+                    Point.fromLngLat(coord.getDouble(0), coord.getDouble(1)));
+            best = Math.min(best, distanceToSegment(
+                    tap.getX(), tap.getY(),
+                    prev.getX(), prev.getY(),
+                    curr.getX(), curr.getY()));
+            prev = curr;
+        }
+        return best;
+    }
+
+    private boolean dispatchDatasetHit(Feature feature) {
+        String datasetId = readStringProperty(feature, "_dataset_id");
+        Integer featureIdx = readIntProperty(feature, "_feature_idx");
+        if (datasetId != null && featureIdx != null) {
+            exposureBufferViewModel.requestFeatureInspection(datasetId, featureIdx);
+            return true;
+        }
+        return false;
+    }
+
+    private Integer readIntProperty(Feature feature, String key) {
+        try {
+            if (feature.hasProperty(key)) {
+                Number num = feature.getNumberProperty(key);
+                if (num != null) {
+                    return num.intValue();
+                }
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("Property " + key + " is not an int on the tapped feature");
+        }
+        return null;
+    }
+
+    private String readStringProperty(Feature feature, String key) {
+        try {
+            if (feature.hasProperty(key)) {
+                return feature.getStringProperty(key);
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("Property " + key + " is not a string on the tapped feature");
+        }
+        return null;
     }
 
     /** Shows the selection on the map, in whichever layer (trips or activity) is currently painted. */
@@ -588,7 +1289,6 @@ public class TrajectoryManager {
             JSONObject collection = new JSONObject().put("type", "FeatureCollection").put("features", pieces);
             JSONObject sourceJson = new JSONObject().put("type", "geojson").put("data", collection.toString());
             style.addStyleSource(HIGHLIGHT_SOURCE, Objects.requireNonNull(Value.fromJson(sourceJson.toString()).getValue()));
-
             JSONObject layerJson = new JSONObject()
                     .put("id", "highlight_layer")
                     .put("type", "line")
@@ -724,12 +1424,10 @@ public class TrajectoryManager {
                     counts.merge("<no properties>", 1, Integer::sum);
                     continue;
                 }
-
                 Iterator<String> propertyKeys = properties.keys();
                 while (propertyKeys.hasNext()) {
                     propertyKeyCounts.merge(propertyKeys.next(), 1, Integer::sum);
                 }
-
                 Object rawActivityType = getValueIgnoreCase(properties, "activity_type");
                 String type = rawActivityType == null || rawActivityType == JSONObject.NULL
                         ? ""
@@ -829,7 +1527,6 @@ public class TrajectoryManager {
         if (proportions == null) {
             return null;
         }
-
         // sum per canonical type, so e.g. WALKING + ON_FOOT count together
         Map<String, Double> totals = new HashMap<>();
         Iterator<String> activityTypes = proportions.keys();
@@ -949,6 +1646,7 @@ public class TrajectoryManager {
             Object colorValue = baseColorExpression;
             Object opacityValue = 1.0;
             Object sortKeyValue = 0;
+
             if (clickedSegment != null && clickedSegment.getSessionId() != null) {
                 JSONArray sameSession = new JSONArray().put("==")
                         .put(new JSONArray().put("get").put("session_id"))
@@ -958,6 +1656,7 @@ public class TrajectoryManager {
                         .put(new JSONArray().put("==")
                                 .put(new JSONArray().put("get").put("id"))
                                 .put(clickedSegment.getId()));
+
                 colorValue = new JSONArray().put("case").put(sameSession)
                         .put(baseColorExpression).put(GREYED_OUT_COLOR);
                 opacityValue = new JSONArray().put("case")
@@ -969,6 +1668,7 @@ public class TrajectoryManager {
                         .put(sameSession).put(1)
                         .put(0);
             }
+
             setLayerProperty(style, "line-color", colorValue);
             setLayerProperty(style, "line-opacity", opacityValue);
             setLayerProperty(style, "line-sort-key", sortKeyValue);
@@ -1159,6 +1859,79 @@ public class TrajectoryManager {
         layerNames.add(mode);
     }
 
+    private EdgeInsets buildVisibleMapPadding(MapView mapView) {
+        float dp = mapView.getResources().getDisplayMetrics().density;
+        int mapWidth = mapView.getWidth();
+        int mapHeight = mapView.getHeight();
+
+        double topPaddingPx = 110.0 * dp;
+        double bottomPaddingPx = 240.0 * dp;
+        double sidePaddingPx = 48.0 * dp;
+
+        if (legendRoot != null) {
+            View appBar = legendRoot.findViewById(R.id.app_bar_layout);
+            if (appBar != null && appBar.getBottom() > 0) {
+                topPaddingPx = Math.max(topPaddingPx, appBar.getBottom() + 12.0 * dp);
+            }
+
+            View tripDetailBubble = legendRoot.findViewById(R.id.trip_detail_bubble);
+            if (tripDetailBubble != null
+                    && tripDetailBubble.getVisibility() == View.VISIBLE
+                    && tripDetailBubble.getHeight() > 0
+                    && tripDetailBubble.getBottom() > 0) {
+                topPaddingPx = Math.max(topPaddingPx, tripDetailBubble.getBottom() + 16.0 * dp);
+            }
+
+            View bottomSheet = legendRoot.findViewById(R.id.bottom_sheet_container);
+            if (bottomSheet != null && mapHeight > 0 && bottomSheet.getTop() >= 0 && bottomSheet.getTop() < mapHeight) {
+                double sheetOccupied = Math.min(mapHeight - bottomSheet.getTop(), mapHeight * 0.40);
+                bottomPaddingPx = Math.max(120.0 * dp, sheetOccupied + 24.0 * dp);
+            }
+
+            View legendCard = legendRoot.findViewById(R.id.legend_card);
+            if (legendCard != null
+                    && legendCard.getVisibility() == View.VISIBLE
+                    && legendCard.getAlpha() > 0.05f
+                    && legendCard.getHeight() > 0
+                    && mapHeight > 0
+                    && legendCard.getTop() > 0) {
+                double legendOccupied = mapHeight - legendCard.getTop();
+                bottomPaddingPx = Math.max(bottomPaddingPx, Math.min(240.0 * dp, legendOccupied + 12.0 * dp));
+            }
+
+            View featureCard = legendRoot.findViewById(R.id.dataset_feature_card);
+            if (featureCard != null
+                    && featureCard.getVisibility() == View.VISIBLE
+                    && featureCard.getHeight() > 0
+                    && mapHeight > 0
+                    && featureCard.getTop() > 0) {
+                double cardOccupied = mapHeight - featureCard.getTop();
+                bottomPaddingPx = Math.max(bottomPaddingPx, cardOccupied + 16.0 * dp);
+            }
+        }
+
+        if (mapHeight > 0) {
+            double minVisibleStripPx = 120.0 * dp;
+            double maxCombinedVertical = Math.max(0.0, mapHeight - minVisibleStripPx);
+            if (topPaddingPx + bottomPaddingPx > maxCombinedVertical && maxCombinedVertical > 0.0) {
+                double overflow = (topPaddingPx + bottomPaddingPx) - maxCombinedVertical;
+                double reducibleBottom = Math.max(0.0, bottomPaddingPx - 100.0 * dp);
+                double cutBottom = Math.min(overflow, reducibleBottom);
+                bottomPaddingPx -= cutBottom;
+                overflow -= cutBottom;
+                if (overflow > 0.0) {
+                    topPaddingPx = Math.max(72.0 * dp, topPaddingPx - overflow);
+                }
+            }
+        }
+
+        if (mapWidth > 0 && sidePaddingPx * 2.0 >= mapWidth - 80.0 * dp) {
+            sidePaddingPx = Math.max(16.0 * dp, (mapWidth - 80.0 * dp) / 2.0);
+        }
+
+        return new EdgeInsets(topPaddingPx, sidePaddingPx, bottomPaddingPx, sidePaddingPx);
+    }
+
     private void resetCameraCentre(MapView mapView, JSONArray bbox) {
         if (bbox == null || bbox.length() < 4) {
             return;
@@ -1175,11 +1948,13 @@ public class TrajectoryManager {
             double maxLat = Math.max(lat1, lat2);
 
             Runnable applyCamera = () -> {
+                EdgeInsets padding = buildVisibleMapPadding(mapView);
                 if (Math.abs(maxLng - minLng) < 1e-5 && Math.abs(maxLat - minLat) < 1e-5) {
                     mapView.getMapboxMap().cameraAnimationsPlugin(plugin -> {
                         plugin.flyTo(new CameraOptions.Builder()
                                         .center(Point.fromLngLat(minLng, minLat))
-                                        .zoom(15.5)
+                                        .padding(padding)
+                                        .zoom(14.8)
                                         .build(),
                                 new MapAnimationOptions.Builder().duration(1500).build(),
                                 null);
@@ -1193,20 +1968,13 @@ public class TrajectoryManager {
                         Point.fromLngLat(maxLng, maxLat),
                         false
                 );
-                float dp = mapView.getResources().getDisplayMetrics().density;
-                EdgeInsets padding = new EdgeInsets(
-                        110.0 * dp, // top: clear top bar
-                        48.0 * dp,  // left
-                        240.0 * dp, // bottom: clear bottom sheet peek
-                        48.0 * dp   // right
-                );
 
                 CameraOptions fittedCamera = mapView.getMapboxMap().cameraForCoordinateBounds(
                         bounds,
                         padding,
                         0.0,   // bearing
                         0.0,   // pitch
-                        16.0,  // maxZoom cap so short segments don't over-zoom
+                        15.2,  // maxZoom cap so short segments + 400m buffer stay readable on mobile
                         null
                 );
 
@@ -1289,7 +2057,6 @@ public class TrajectoryManager {
 
     private void removeAllLayers(Style style) {
         try {
-
             List<String> failureLayers = new ArrayList<>();
             List<String> failureSources = new ArrayList<>();
 
@@ -1317,6 +2084,5 @@ public class TrajectoryManager {
         } catch (Exception e) {
             LOGGER.error("Exception while removing layers and sources", e);
         }
-
     }
 }

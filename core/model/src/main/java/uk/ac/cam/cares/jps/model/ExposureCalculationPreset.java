@@ -131,6 +131,15 @@ public class ExposureCalculationPreset {
         return ALL_PRESETS;
     }
 
+    /** Ids of every available preset, in catalog order. Used as the default selection. */
+    public static List<String> getAllPresetIds() {
+        List<String> ids = new ArrayList<>();
+        for (ExposureCalculationPreset preset : ALL_PRESETS) {
+            ids.add(preset.getId());
+        }
+        return ids;
+    }
+
     public static ExposureCalculationPreset findById(String id) {
         if (id == null) return null;
         for (ExposureCalculationPreset preset : ALL_PRESETS) {

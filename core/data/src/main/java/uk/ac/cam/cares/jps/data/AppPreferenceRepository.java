@@ -30,6 +30,7 @@ public class AppPreferenceRepository {
     private final String KEY_EXPOSURE_DISTANCE = "exposure_distance";
     private final String KEY_SELECTED_EXPOSURE_PRESETS = "selected_exposure_presets";
     private final String KEY_DISPLAY_DATASETS = "display_datasets";
+    private final String KEY_USE_MOCK_LOCATION = "use_mock_location";
 
     public AppPreferenceRepository(LoginRepository loginRepository, Context applicationContext) {
         this.context = applicationContext;
@@ -103,6 +104,14 @@ public class AppPreferenceRepository {
         setFieldInSharedPref(KEY_AUTO_START_ENABLED, autoStart);
     }
 
+    public void getUseMockLocation(RepositoryCallback<Boolean> callback) {
+        getFieldFromSharedPref(callback, KEY_USE_MOCK_LOCATION, Boolean.class);
+    }
+
+    public void setUseMockLocation(Boolean useMockLocation) {
+        setFieldInSharedPref(KEY_USE_MOCK_LOCATION, useMockLocation);
+    }
+
     public void getLocationPermissionPrompted(RepositoryCallback<Boolean> callback) {
         getFieldFromSharedPref(callback, KEY_LOCATION_PERMISSION_PROMPTED, Boolean.class);
     }
@@ -165,7 +174,13 @@ public class AppPreferenceRepository {
         getFieldFromSharedPref(new RepositoryCallback<>() {
             @Override
             public void onSuccess(String raw) {
-                callback.onSuccess(ExposureCalculationPreset.parseIds(raw));
+                List<String> ids = ExposureCalculationPreset.parseIds(raw);
+                // Nothing saved yet (the settings page never saves an empty selection), so default to
+                // all available calculations instead of none.
+                if (ids.isEmpty()) {
+                    ids = ExposureCalculationPreset.getAllPresetIds();
+                }
+                callback.onSuccess(ids);
             }
 
             @Override

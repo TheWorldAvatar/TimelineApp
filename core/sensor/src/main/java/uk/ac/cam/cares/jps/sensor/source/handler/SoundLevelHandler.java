@@ -26,6 +26,7 @@ public class SoundLevelHandler extends AbstractSensorHandler {
     private static final int CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO;
     private static final int AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT;
     private static final int BUFFER_SIZE = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT);
+    private static final double MIN_DBFS = -120.0;
     private Context context;
     private AudioRecord audioRecord;
     private Thread recordingThread;
@@ -153,8 +154,13 @@ public class SoundLevelHandler extends AbstractSensorHandler {
      * @param dBFS The dBFS value to log.
      */
     private void logDBFS(double dBFS) {
-        if (Double.isInfinite(dBFS) || Double.isNaN(dBFS)) {
+        if (Double.isNaN(dBFS)) {
             return;
+        }
+        // Digital silence gives rms = 0 -> -Infinity. Clamp to a floor so the sample is kept;
+        // dropping it leaves an empty window that the agent turns into NaN.
+        if (Double.isInfinite(dBFS) || dBFS < MIN_DBFS) {
+            dBFS = MIN_DBFS;
         }
 
         JSONObject dataPoint = new JSONObject();
