@@ -145,6 +145,14 @@ public class WeeklyTrendsFragment extends Fragment {
         });
         ViewCompat.requestApplyInsets(binding.getRoot());
 
+        binding.trendsTopAppbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_profile && getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openProfileDialog(getParentFragmentManager());
+                return true;
+            }
+            return false;
+        });
+
         binding.trendsTopAppbar.setNavigationOnClickListener(v -> {
             if (getActivity() instanceof AppDrawerHost) {
                 ((AppDrawerHost) getActivity()).openNavigationDrawer();

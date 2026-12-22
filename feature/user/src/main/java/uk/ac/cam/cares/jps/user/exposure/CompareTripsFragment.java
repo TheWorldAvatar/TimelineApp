@@ -41,6 +41,7 @@ import java.util.Map;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
+import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.BottomSheetTripPickerBinding;
 import uk.ac.cam.cares.jps.user.databinding.FragmentCompareTripsBinding;
 import uk.ac.cam.cares.jps.user.exposure.CompareTripsViewModel.ComparableTrip;
@@ -80,6 +81,14 @@ public class CompareTripsFragment extends Fragment {
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(binding.getRoot());
+
+        binding.compareTopAppbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_profile && getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openProfileDialog(getParentFragmentManager());
+                return true;
+            }
+            return false;
+        });
 
         binding.compareTopAppbar.setNavigationOnClickListener(v -> {
             if (getActivity() instanceof AppDrawerHost) {

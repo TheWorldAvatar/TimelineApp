@@ -108,6 +108,7 @@ public class LoginRepository {
             LOGGER.error("Approval check failed", e);
         }
         if (approved) {
+            UserSwitchGuard.onLoggedIn(loginSource.context, token);
             downstream.onSuccess(true);
         } else {
             LOGGER.info("Logged in but account has no '" + APPROVED_ROLE + "' role");

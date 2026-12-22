@@ -179,6 +179,11 @@ public class MainActivity extends AppCompatActivity implements AppDrawerHost {
     }
 
     @Override
+    public void openProfileDialog(@NonNull androidx.fragment.app.FragmentManager fragmentManager) {
+        UserDialogFragment.show(fragmentManager);
+    }
+
+    @Override
     public boolean closeNavigationDrawerIfOpen() {
         if (binding != null && binding.appDrawerLayout.isDrawerOpen(GravityCompat.START)) {
             binding.appDrawerLayout.closeDrawer(GravityCompat.START);
