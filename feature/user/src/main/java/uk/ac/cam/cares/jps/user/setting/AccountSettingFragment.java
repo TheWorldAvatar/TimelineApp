@@ -38,9 +38,12 @@ public class AccountSettingFragment extends Fragment {
         accountViewModel = new ViewModelProvider(this).get(UserAccountViewModel.class);
         accountViewModel.registerForLogoutResult(this);
         accountViewModel.getLogoutStatus().observe(getViewLifecycleOwner(), logoutStatus -> {
+            if (logoutStatus == null) {
+                return;
+            }
+            accountViewModel.clearLogoutStatus();
             if (logoutStatus.getFirst()) {
                 sensorViewModel.clearManagers(logoutStatus.getSecond());
-                accountViewModel.clearLogoutStatus();
 
                 NavDeepLinkRequest request = NavDeepLinkRequest.Builder
                         .fromUri(Uri.parse(requireContext().getString(uk.ac.cam.cares.jps.utils.R.string.onboarding_fragment_link)))
@@ -52,6 +55,7 @@ public class AccountSettingFragment extends Fragment {
         });
         accountViewModel.getShouldShowSessionExpired().observe(getViewLifecycleOwner(), hasExpired -> {
             if (hasExpired) {
+                accountViewModel.clearSessionExpired();
                 accountViewModel.getSessionExpiredDialog(this).show();
             }
         });

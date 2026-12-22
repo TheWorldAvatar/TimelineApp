@@ -167,6 +167,7 @@ public class TimelineFragment extends Fragment {
                 return;
             }
             if (isVisible()) {
+                recordingStateViewModel.clearAccountError();
                 accountViewModel.getSessionExpiredDialog(this).show();
             }
         });

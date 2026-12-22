@@ -14,6 +14,7 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import kotlin.Pair;
+import uk.ac.cam.cares.jps.login.AccountException;
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.login.User;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
@@ -70,9 +71,15 @@ public class UserAccountViewModel extends ViewModel {
 
             @Override
             public void onFailure(Throwable error) {
-                _shouldShowSessionExpired.postValue(true);
+                if (AccountException.isSessionExpired(error)) {
+                    _shouldShowSessionExpired.postValue(true);
+                }
             }
         });
+    }
+
+    public void clearSessionExpired() {
+        _shouldShowSessionExpired.setValue(false);
     }
 
     public void registerForLogoutResult(Fragment fragment) {

@@ -71,6 +71,7 @@ public class SensorSettingFragment extends Fragment {
             if (!hasAccountError) {
                 return;
             }
+            sensorViewModel.clearAccountError();
             accountViewModel.getSessionExpiredDialog(this).show();
         });
 

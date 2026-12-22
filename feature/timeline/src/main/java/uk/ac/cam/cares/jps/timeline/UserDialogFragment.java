@@ -77,10 +77,15 @@ public class UserDialogFragment extends DialogFragment {
         });
 
         userAccountViewModel.getLogoutStatus().observe(getViewLifecycleOwner(), status -> {
-            if (status != null && Boolean.TRUE.equals(status.getFirst())) {
+            // null means there is no logout result (e.g. it has already been handled)
+            if (status == null) {
+                return;
+            }
+            // consume the result so it is not replayed the next time this dialog opens
+            userAccountViewModel.clearLogoutStatus();
+            if (Boolean.TRUE.equals(status.getFirst())) {
                 recordingViewModel.clearManagers(status.getSecond());
                 dismiss();
-                userAccountViewModel.clearLogoutStatus();
                 navigate(uk.ac.cam.cares.jps.utils.R.string.onboarding_fragment_link);
             } else {
                 Toast.makeText(requireContext(), uk.ac.cam.cares.jps.loginmodule.R.string.cancel_logout, Toast.LENGTH_SHORT).show();

@@ -1,5 +1,6 @@
 package uk.ac.cam.cares.jps.sensor.ui;
 
+import uk.ac.cam.cares.jps.login.AccountException;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModel;
 
@@ -49,6 +50,10 @@ public class RecordingViewModel extends ViewModel {
         return recordingState.getHasAccountError();
     }
 
+    public void clearAccountError() {
+        recordingState.clearAccountError();
+    }
+
     public LiveData<List<SensorType>> getSelectedSensors() {
         return recordingState.getSelectedSensors();
     }
@@ -76,7 +81,7 @@ public class RecordingViewModel extends ViewModel {
 
                 @Override
                 public void onFailure(Throwable error) {
-                    recordingState.postHasAccountError(true);
+                    recordingState.postHasAccountError(AccountException.isSessionExpired(error));
                     recordingState.postIsRecording(false);
                     LOGGER.error("Recording failed to start: " + error.getMessage());
                 }

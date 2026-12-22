@@ -1,6 +1,7 @@
 package uk.ac.cam.cares.jps.user.viewmodel;
 
 
+import uk.ac.cam.cares.jps.login.AccountException;
 import androidx.lifecycle.LiveData;
 
 import org.apache.log4j.LogManager;
@@ -128,7 +129,7 @@ public class SensorViewModel extends RecordingViewModel {
 
             @Override
             public void onFailure(Throwable error) {
-                recordingState.postHasAccountError(true);
+                recordingState.postHasAccountError(AccountException.isSessionExpired(error));
             }
         });
     }
