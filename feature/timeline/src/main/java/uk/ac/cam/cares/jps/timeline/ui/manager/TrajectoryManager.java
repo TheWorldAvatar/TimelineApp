@@ -93,8 +93,6 @@ public class TrajectoryManager {
     private static final double SAME_SESSION_OPACITY = 0.35;
     private static final double OTHER_SESSION_OPACITY = 0.3;
 
-    private enum ColorMode { TRIP, ACTIVITY }
-    private ColorMode colorMode = ColorMode.TRIP;
     private TrajectoryByDate currentTrajectory;
     private View legendRoot;
     private boolean legendExpanded = true;
@@ -123,7 +121,6 @@ public class TrajectoryManager {
     private boolean paintedActivity = false;   // true while the map shows the activity layer (not the trips layer)
     private String selectedColor;
 
-    private final Map<String, String> tripColors = new HashMap<>();
 
     /**
      * Constructor of the class
@@ -149,9 +146,7 @@ public class TrajectoryManager {
         activityColors.put("default", "#B0BEC5");
 
         // trip == 0 (stationary/stay segment) gets one color
-        tripColors.put("0", "#FF0000");
         // any other trip number gets the other color
-        tripColors.put("default", "#008000");
 
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
@@ -216,24 +211,10 @@ public class TrajectoryManager {
         setupSummaryCameraFitListener(fragment.getViewLifecycleOwner());
 
         // start from whatever was already chosen (the ViewModel outlives this manager)
-        colorMode = toColorMode(displayOptionsViewModel.getTrajectoryView());
         updateModeUi();
 
         // Register click listener and selection observer once for the view lifecycle
         addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
-
-        displayOptionsViewModel.trajectoryView.observe(fragment.getViewLifecycleOwner(), view -> {
-            ColorMode newMode = toColorMode(view);
-            if (newMode == colorMode) {
-                return;   // first emission, or nothing actually changed
-            }
-            colorMode = newMode;
-            updateModeUi();
-            trajectoryViewModel.removeAllClicked();   // clears highlight and fading, which belong to the old paint
-            if (currentTrajectory != null) {
-                mapView.getMapboxMap().getStyle(this::paintCurrentTrajectory);
-            }
-        });
 
         trajectoryViewModel.trajectory.observe(fragment.getViewLifecycleOwner(), trajectoryByDate -> {
             LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
@@ -1414,7 +1395,7 @@ public class TrajectoryManager {
                             proportionKeyCounts.merge(proportionKeys.next(), 1, Integer::sum);
                         }
                     }
-                    type = getDominantActivityType(proportions);
+                    type = getDominantActivityType(proportions, properties.optInt("trip", 0) != 0);
                     if (type != null) {
                         properties.put("activity_type", type);
                     } else {
@@ -1490,7 +1471,7 @@ public class TrajectoryManager {
         }
     }
 
-    private String getDominantActivityType(JSONObject proportions) {
+    private String getDominantActivityType(JSONObject proportions, boolean isMoving) {
         if (proportions == null) {
             return null;
         }
@@ -1522,6 +1503,9 @@ public class TrajectoryManager {
         String dominantType = null;
         double largestProportion = 0;
         for (Map.Entry<String, Double> entry : totals.entrySet()) {
+            if (isMoving && "still".equals(entry.getKey())) {
+                continue;
+            }
             if (activityColors.containsKey(entry.getKey()) && entry.getValue() > largestProportion) {
                 largestProportion = entry.getValue();
                 dominantType = entry.getKey();
@@ -1537,31 +1521,16 @@ public class TrajectoryManager {
         if (currentTrajectory == null || currentTrajectory.getTrajectoryStr().isEmpty()) {
             return;
         }
-        if (colorMode == ColorMode.ACTIVITY) {
-            paintTrajectoryByActivity(style, currentTrajectory.getTrajectoryStr(), activityColors, "default");
-            paintedActivity = true;
-        } else {
-            paintTrajectoryByUserId(style, currentTrajectory, tripColors, "default");
-        }
+        paintTrajectoryByActivity(style, currentTrajectory.getTrajectoryStr(), activityColors, "default");
+        paintedActivity = true;
         applyTrajectoryVisibility(style);
     }
 
-    /** Maps the shared ViewModel's choice onto this class's colour mode. */
-    private static ColorMode toColorMode(DisplayOptionsViewModel.TrajectoryView view) {
-        return view == DisplayOptionsViewModel.TrajectoryView.ACTIVITY ? ColorMode.ACTIVITY : ColorMode.TRIP;
-    }
-
-    /** Updates the legend to match the colour mode. */
+    /** Fills in the activity colour legend. */
     private void updateModeUi() {
-        boolean activity = colorMode == ColorMode.ACTIVITY;
-
-        String[] labels = activity
-                ? new String[]{"Walking", "Dwell", "Vehicle", "Bicycle", "Lost signal"}
-                : new String[]{"Dwell", "Trip", "", "", ""};
-        String[] colors = activity
-                ? new String[]{activityColors.get("walking"), activityColors.get("still"),
-                activityColors.get("vehicle"), activityColors.get("bike"), activityColors.get("lost_signal")}
-                : new String[]{tripColors.get("0"), tripColors.get("default"), null, null, null};
+        String[] labels = {"Walking", "Dwell", "Vehicle", "Bicycle", "Lost signal"};
+        String[] colors = {activityColors.get("walking"), activityColors.get("still"),
+                activityColors.get("vehicle"), activityColors.get("bike"), activityColors.get("lost_signal")};
 
         int[] rows = {R.id.legend_row_1, R.id.legend_row_2, R.id.legend_row_3, R.id.legend_row_4, R.id.legend_row_5};
         int[] swatches = {R.id.legend_swatch_1, R.id.legend_swatch_2, R.id.legend_swatch_3, R.id.legend_swatch_4, R.id.legend_swatch_5};
@@ -1569,10 +1538,6 @@ public class TrajectoryManager {
         for (int i = 0; i < rows.length; i++) {
             View row = legendRoot.findViewById(rows[i]);
             if (row == null) {
-                continue;
-            }
-            if (colors[i] == null) {
-                row.setVisibility(View.GONE);
                 continue;
             }
             row.setVisibility(View.VISIBLE);
@@ -1757,63 +1722,6 @@ public class TrajectoryManager {
      * Paints the trajectory on the map, coloring segments by trip number:
      * trip == 0 gets one color, any other trip number gets the other.
      */
-    private void paintTrajectoryByUserId(Style style, TrajectoryByDate trajectoryArr, Map<String, String> tripColors, String mode) {
-        String trajectory = trajectoryArr.getTrajectoryStr();
-        JSONObject sourceJson = new JSONObject();
-        try {
-            sourceJson.put("type", "geojson");
-            sourceJson.put("data", trajectory);
-        } catch (JSONException e) {
-            throw new RuntimeException(e);
-        }
-
-        Expected<String, None> success = style.addStyleSource(
-                "trajectory_" + mode,
-                Objects.requireNonNull(Value.fromJson(sourceJson.toString()).getValue())
-        );
-        LOGGER.debug("trajectory: source created " + (success.isError() ? success.getError() : "success"));
-
-        JSONObject layerJson = new JSONObject();
-        try {
-            layerJson.put("id", "trajectory_layer_" + mode);
-            layerJson.put("type", "line");
-            layerJson.put("source", "trajectory_" + mode);
-            layerJson.put("line-join", "bevel");
-
-            this.layerId = "trajectory_layer_" + mode;
-
-            JSONArray colorExpression = new JSONArray();
-            colorExpression.put("match");
-            colorExpression.put(new JSONArray().put("get").put("trip"));
-
-            for (Map.Entry<String, String> entry : tripColors.entrySet()) {
-                if (!entry.getKey().equals("default")) {
-                    // "trip" is numeric in the GeoJSON, so the match case must be a numeric literal, not a string
-                    colorExpression.put(Integer.parseInt(entry.getKey()));
-                    colorExpression.put(entry.getValue());
-                }
-            }
-
-            colorExpression.put(tripColors.get("default"));
-            baseColorExpression = colorExpression;
-
-            JSONObject paint = new JSONObject();
-            paint.put("line-color", colorExpression);
-            paint.put("line-width", 6);
-            layerJson.put("paint", paint);
-        } catch (JSONException e) {
-            throw new RuntimeException(e);
-        }
-
-        Expected<String, None> layerSuccess = style.addStyleLayer(
-                Objects.requireNonNull(Value.fromJson(layerJson.toString()).getValue()),
-                new LayerPosition(null, null, null)
-        );
-        LOGGER.debug("trajectory: layer created " + (layerSuccess.isError() ? layerSuccess.getError() : "success"));
-
-        layerNames.add(mode);
-    }
-
     private EdgeInsets buildVisibleMapPadding(MapView mapView) {
         float dp = mapView.getResources().getDisplayMetrics().density;
         int mapWidth = mapView.getWidth();

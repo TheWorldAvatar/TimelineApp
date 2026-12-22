@@ -166,7 +166,8 @@ public class TrajectoryByDate {
         }
         Object rawProps = getValueIgnoreCase(props, "activity_proportions");
         JSONObject proportions = parseProportions(rawProps);
-        return getDominantActivityType(proportions);
+        // a moving trip (trip != 0) is never labelled "still": use the next largest activity
+        return getDominantActivityType(proportions, props.optInt("trip", 0) != 0);
     }
 
     private static Object getValueIgnoreCase(JSONObject object, String target) {
@@ -191,7 +192,7 @@ public class TrajectoryByDate {
         return null;
     }
 
-    private static String getDominantActivityType(JSONObject proportions) {
+    private static String getDominantActivityType(JSONObject proportions, boolean isMoving) {
         if (proportions == null) return null;
         Map<String, Double> totals = new HashMap<>();
         Iterator<String> keys = proportions.keys();
@@ -218,6 +219,9 @@ public class TrajectoryByDate {
         String best = null;
         double bestScore = 0;
         for (Map.Entry<String, Double> entry : totals.entrySet()) {
+            if (isMoving && ("still".equals(entry.getKey()) || isUnknownActivity(entry.getKey()))) {
+                continue;
+            }
             if (entry.getValue() > bestScore) {
                 bestScore = entry.getValue();
                 best = entry.getKey();

@@ -36,7 +36,7 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
 /**
  * Advanced Options screen, reached from the profile dialog.
- * Lets the user configure trajectory colouring and trigger calculation. (Choosing which datasets are drawn on
+ * Lets the user trigger calculation and use mock location. (Choosing which datasets are drawn on
  * the map lives in Exposure Calculation Settings, see ExposureSettingFragment.)
  */
 @AndroidEntryPoint
@@ -67,20 +67,7 @@ public class DisplayOptionsFragment extends Fragment {
         binding.displayTopAppbar.setNavigationOnClickListener(v ->
                 requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
-        // 1. Trajectory colour mode
-        binding.displayOptionsToggle.check(
-                displayOptionsViewModel.getTrajectoryView() == DisplayOptionsViewModel.TrajectoryView.ACTIVITY
-                        ? binding.displayActivityButton.getId()
-                        : binding.displayTripsVisitsButton.getId());
-
-        binding.displayOptionsToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) return;
-            displayOptionsViewModel.setTrajectoryView(checkedId == binding.displayActivityButton.getId()
-                    ? DisplayOptionsViewModel.TrajectoryView.ACTIVITY
-                    : DisplayOptionsViewModel.TrajectoryView.TRIPS_AND_VISITS);
-        });
-
-        // 2. Run Calculation button
+        // 1. Run Calculation button
         displayOptionsViewModel.isCalculationRunning.observe(getViewLifecycleOwner(), isRunning -> {
             boolean running = Boolean.TRUE.equals(isRunning);
             binding.runCalculationButton.setEnabled(!running);
@@ -93,10 +80,10 @@ public class DisplayOptionsFragment extends Fragment {
             requireActivity().getOnBackPressedDispatcher().onBackPressed();
         });
 
-        // 3. Mock location toggle
+        // 2. Mock location toggle
         setupMockLocationToggle();
 
-        // 4. Debug: copy the bearer token
+        // 3. Debug: copy the bearer token
         setupCopyTokenButton();
     }
 

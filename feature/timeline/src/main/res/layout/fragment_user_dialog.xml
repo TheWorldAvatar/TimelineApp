@@ -226,7 +226,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="1dp"
-                                    android:text="Colour by Activity mode"
+                                    android:text="Calculations and mock location"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="11.5sp" />
                             </LinearLayout>
