@@ -65,7 +65,6 @@ import java.util.Objects;
 import java.util.Set;
 
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
-import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
@@ -97,8 +96,6 @@ public class TrajectoryManager {
     private enum ColorMode { TRIP, ACTIVITY }
     private ColorMode colorMode = ColorMode.TRIP;
     private TrajectoryByDate currentTrajectory;
-    private ActivityTrajectory activityTrajectory;   // activity-split data for the current date
-    private LocalDate activityFetchDate;             // date a fetch was already requested for
     private View legendRoot;
     private boolean legendExpanded = true;
     private final DisplayOptionsViewModel displayOptionsViewModel;
@@ -225,30 +222,6 @@ public class TrajectoryManager {
         // Register click listener and selection observer once for the view lifecycle
         addTrajectoryClickListener(mapView, selectedColor, fragment.getViewLifecycleOwner());
 
-        // activity-split data arrives separately, only when Activity mode needs it
-        trajectoryViewModel.activityTrajectory.observe(fragment.getViewLifecycleOwner(), data -> {
-            if (data == null || currentTrajectory == null || !data.getDate().equals(currentTrajectory.getDate())) {
-                return;
-            }
-            activityTrajectory = data;
-            if (colorMode == ColorMode.ACTIVITY) {
-                mapView.getMapboxMap().getStyle(style -> {
-                    paintCurrentTrajectory(style);
-                    applySelection(style, trajectoryViewModel.clickedSegment.getValue());
-                });
-            }
-        });
-        trajectoryViewModel.activityTrajectoryError.observe(fragment.getViewLifecycleOwner(), error -> {
-            if (error == null) {
-                return;
-            }
-            activityFetchDate = null;
-            if (colorMode == ColorMode.ACTIVITY) {
-                Toast.makeText(mapView.getContext(), "Could not load activity data", Toast.LENGTH_SHORT).show();
-                displayOptionsViewModel.setTrajectoryView(DisplayOptionsViewModel.TrajectoryView.TRIPS_AND_VISITS);
-            }
-        });
-
         displayOptionsViewModel.trajectoryView.observe(fragment.getViewLifecycleOwner(), view -> {
             ColorMode newMode = toColorMode(view);
             if (newMode == colorMode) {
@@ -300,8 +273,6 @@ public class TrajectoryManager {
             }
 
             currentTrajectory = trajectoryByDate;
-            activityTrajectory = null;
-            activityFetchDate = null;
 
             final boolean keepSelection = willReselect;
             mapView.getMapboxMap().getStyle(style -> {
@@ -335,9 +306,7 @@ public class TrajectoryManager {
             hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
                     || currentTrajectory.getTrajectoryStr() == null
                     || currentTrajectory.getTrajectoryStr().isEmpty();
-            activityTrajectory = null;
-            activityFetchDate = null;
-            trajectoryViewModel.refreshTrajectory(targetDate);
+            trajectoryViewModel.getTrajectory(targetDate);
         }
     }
 
@@ -369,9 +338,7 @@ public class TrajectoryManager {
             hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
                     || currentTrajectory.getTrajectoryStr() == null
                     || currentTrajectory.getTrajectoryStr().isEmpty();
-            activityTrajectory = null;
-            activityFetchDate = null;
-            trajectoryViewModel.refreshTrajectory(targetDate);
+            trajectoryViewModel.getTrajectory(targetDate);
         }
     }
 
@@ -1571,20 +1538,8 @@ public class TrajectoryManager {
             return;
         }
         if (colorMode == ColorMode.ACTIVITY) {
-            // The trips layer has no activity_type, so activity colouring uses its own data.
-            LocalDate date = currentTrajectory.getDate();
-            if (activityTrajectory != null && date.equals(activityTrajectory.getDate())
-                    && !activityTrajectory.getGeojson().isEmpty()) {
-                paintTrajectoryByActivity(style, activityTrajectory.getGeojson(), activityColors, "default");
-                paintedActivity = true;
-            } else {
-                // not loaded yet (or no activity data): keep showing the trips colouring
-                paintTrajectoryByUserId(style, currentTrajectory, tripColors, "default");
-                if (activityTrajectory == null && !date.equals(activityFetchDate)) {
-                    activityFetchDate = date;
-                    trajectoryViewModel.getActivityTrajectory(date);
-                }
-            }
+            paintTrajectoryByActivity(style, currentTrajectory.getTrajectoryStr(), activityColors, "default");
+            paintedActivity = true;
         } else {
             paintTrajectoryByUserId(style, currentTrajectory, tripColors, "default");
         }

@@ -19,7 +19,6 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.data.TrajectoryRepository;
-import uk.ac.cam.cares.jps.timeline.model.trajectory.ActivityTrajectory;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
@@ -37,82 +36,14 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
     public LiveData<Boolean> isFetchingTrajectory = _isFetchingTrajectory;
     public LiveData<TrajectorySegment> clickedSegment = _clickedSegment;
 
-    private final MutableLiveData<ActivityTrajectory> _activityTrajectory = new MutableLiveData<>();
-    private final MutableLiveData<Throwable> _activityTrajectoryError = new MutableLiveData<>();
-    public LiveData<ActivityTrajectory> activityTrajectory = _activityTrajectory;
-    public LiveData<Throwable> activityTrajectoryError = _activityTrajectoryError;
-
     private static final Logger LOGGER = Logger.getLogger(String.valueOf(TrajectoryViewModel.class));
 
     /** Identifies the newest trajectory request; replies to older ones are ignored. */
     private int latestRequest;
-    private LocalDate inFlightActivityDate;
-    private ActivityTrajectory cachedActivityTrajectory;
 
     @Inject
     public TrajectoryViewModel(TrajectoryRepository routeRepository) {
         this.trajectoryRepository = routeRepository;
-    }
-
-    /** Clears cached activity data for the date and re-fetches the latest trajectory from the server. */
-    public void refreshTrajectory(LocalDate date) {
-        if (date == null) return;
-        synchronized (this) {
-            if (cachedActivityTrajectory != null && date.equals(cachedActivityTrajectory.getDate())) {
-                cachedActivityTrajectory = null;
-            }
-            if (date.equals(inFlightActivityDate)) {
-                inFlightActivityDate = null;
-            }
-        }
-        getTrajectory(date);
-    }
-
-    /** Loads the activity-split trajectory used for activity colouring and segment activity labels. */
-    public void getActivityTrajectory(LocalDate date) {
-        if (date == null) return;
-        synchronized (this) {
-            if (cachedActivityTrajectory != null && date.equals(cachedActivityTrajectory.getDate())) {
-                _activityTrajectoryError.postValue(null);
-                _activityTrajectory.postValue(cachedActivityTrajectory);
-                enrichCurrentTrajectoryIfMatching(date, cachedActivityTrajectory.getGeojson());
-                return;
-            }
-            if (date.equals(inFlightActivityDate)) {
-                return;
-            }
-            inFlightActivityDate = date;
-        }
-
-        long lowerbound = calculateLowerbound(date);
-        long upperbound = calculateUpperbound(date);
-
-        trajectoryRepository.getActivityTrajectory(lowerbound, upperbound, new RepositoryCallback<>() {
-            @Override
-            public void onSuccess(String result) {
-                ActivityTrajectory loaded = new ActivityTrajectory(date, result);
-                synchronized (TrajectoryViewModel.this) {
-                    if (date.equals(inFlightActivityDate)) {
-                        inFlightActivityDate = null;
-                    }
-                    cachedActivityTrajectory = loaded;
-                }
-                _activityTrajectoryError.postValue(null);
-                _activityTrajectory.postValue(loaded);
-                enrichCurrentTrajectoryIfMatching(date, result);
-            }
-
-            @Override
-            public void onFailure(Throwable error) {
-                synchronized (TrajectoryViewModel.this) {
-                    if (date.equals(inFlightActivityDate)) {
-                        inFlightActivityDate = null;
-                    }
-                }
-                LOGGER.error("Failed to get activity trajectory", error);
-                _activityTrajectoryError.postValue(error);
-            }
-        });
     }
 
     public void getTrajectory(LocalDate date) {
@@ -128,20 +59,9 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
             public void onSuccess(String result) {
                 if (request != latestRequest) return;
                 TrajectoryByDate trajectoryByDate = new TrajectoryByDate(result, date);
-                ActivityTrajectory cached;
-                synchronized (TrajectoryViewModel.this) {
-                    cached = cachedActivityTrajectory;
-                }
-                if (cached != null && date.equals(cached.getDate())) {
-                    trajectoryByDate = trajectoryByDate.withEnrichedActivities(cached.getGeojson());
-                }
                 _trajectory.postValue(trajectoryByDate);
                 _isFetchingTrajectory.postValue(false);
                 _trajectoryError.postValue(null);
-
-                if (trajectoryByDate.hasUnknownActivity()) {
-                    getActivityTrajectory(date);
-                }
             }
 
             @Override
@@ -154,28 +74,6 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
                 _isFetchingTrajectory.postValue(false);
             }
         });
-    }
-
-    private void enrichCurrentTrajectoryIfMatching(LocalDate date, String activityGeojson) {
-        TrajectoryByDate current = _trajectory.getValue();
-        if (current == null || !date.equals(current.getDate())) {
-            return;
-        }
-        TrajectoryByDate enriched = current.withEnrichedActivities(activityGeojson);
-        if (enriched == current) {
-            return;
-        }
-        _trajectory.postValue(enriched);
-
-        TrajectorySegment selected = _clickedSegment.getValue();
-        if (selected != null) {
-            for (TrajectorySegment seg : enriched.getTrajectorySegments()) {
-                if (seg.getId() == selected.getId() && seg.getSessionId().equals(selected.getSessionId())) {
-                    _clickedSegment.postValue(seg);
-                    break;
-                }
-            }
-        }
     }
 
     @Override
