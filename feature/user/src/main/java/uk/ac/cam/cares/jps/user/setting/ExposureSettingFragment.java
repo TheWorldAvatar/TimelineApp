@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 
@@ -47,8 +48,39 @@ public class ExposureSettingFragment extends Fragment {
     private AppPreferenceViewModel appPreferenceViewModel;
     private DisplayOptionsViewModel displayOptionsViewModel;
     private String pendingCalcDate;
-    private final Map<String, MaterialCheckBox> checkBoxesById = new LinkedHashMap<>();
-    private boolean hasUserEditedSelection = false;
+    private ExposureDataset selectedDataset;
+    private CalcType selectedCalcType;
+
+    /** Calculation types the user can pick. label = shown in the dropdown, value = sent to the agent. */
+    private enum CalcType {
+        TRAJECTORY_COUNT("Trajectory Count", "TrajectoryCount"),
+        TRAJECTORY_TIME_FILTER_COUNT("Trajectory Time Filter Count", "TrajectoryTimeFilterCount"),
+        TRAJECTORY_TIME_FILTER_COUNT_DETAILED("Trajectory Time Filter Count Detailed", "TrajectoryTimeFilterCountDetailed"),
+        TRAJECTORY_AREA("Trajectory Area", "TrajectoryArea"),
+        TRAJECTORY_AREA_WEIGHTED_SUM("Trajectory Area Weighted Sum", "TrajectoryAreaWeightedSum"),
+        TRAJECTORY_RASTER_AVERAGE("Trajectory Raster Average", "TrajectoryRasterAverage"),
+        TRAJECTORY_RASTER_AREA("Trajectory Raster Area", "TrajectoryRasterArea");
+
+        private final String label;
+        private final String value;
+
+        CalcType(String label, String value) {
+            this.label = label;
+            this.value = value;
+        }
+
+        String getValue() { return value; }
+
+        static CalcType fromValue(String value) {
+            for (CalcType c : values()) {
+                if (c.value.equals(value)) return c;
+            }
+            return null;
+        }
+
+        @Override
+        public String toString() { return label; }
+    }
 
     // "Show datasets on map" card: which datasets are drawn, up to ExposureDisplaySlots.MAX_SLOTS
     private boolean suppressDatasetSwitchEvent = false;
@@ -85,19 +117,44 @@ public class ExposureSettingFragment extends Fragment {
             }
         }
 
-        buildChecklistRows();
+        // Dataset dropdown: filled from the exposure-feature-info-agent getDatasets route
+        appPreferenceViewModel.getAvailableDatasets().observe(getViewLifecycleOwner(), datasets -> {
+            if (binding == null) return;
+            ArrayAdapter<ExposureDataset> adapter = new ArrayAdapter<>(
+                    requireContext(), android.R.layout.simple_list_item_1, datasets);
+            binding.inputDataset.setAdapter(adapter);
+            restoreDatasetSelection();
+        });
 
-        appPreferenceViewModel.getSelectedExposurePresetIds().observe(getViewLifecycleOwner(), savedIds -> {
-            if (binding == null || hasUserEditedSelection) return;
-            List<ExposureCalculationPreset> activePresets = ExposureCalculationPreset.fromIds(savedIds);
-            for (MaterialCheckBox cb : checkBoxesById.values()) {
-                cb.setChecked(false);
-            }
-            for (ExposureCalculationPreset preset : activePresets) {
-                MaterialCheckBox cb = checkBoxesById.get(preset.getId());
-                if (cb != null) {
-                    cb.setChecked(true);
+        binding.inputDataset.setOnItemClickListener((parent, v, position, id) ->
+                selectedDataset = (ExposureDataset) parent.getItemAtPosition(position));
+
+        ArrayAdapter<CalcType> calcTypeAdapter = new ArrayAdapter<>(
+                requireContext(), android.R.layout.simple_list_item_1, CalcType.values());
+        binding.inputCalcType.setAdapter(calcTypeAdapter);
+        binding.inputCalcType.setOnItemClickListener((parent, v, position, id) ->
+                selectedCalcType = (CalcType) parent.getItemAtPosition(position));
+
+        appPreferenceViewModel.getExposureDataset().observe(getViewLifecycleOwner(),
+                v -> restoreDatasetSelection());
+
+        appPreferenceViewModel.getExposureCalcType().observe(getViewLifecycleOwner(), v -> {
+            if (binding == null) return;
+            if (v != null && !v.isEmpty() && binding.inputCalcType.getText().toString().isEmpty()) {
+                CalcType c = CalcType.fromValue(v);
+                if (c != null) {
+                    selectedCalcType = c;
+                    binding.inputCalcType.setText(c.toString(), false);
+                } else {
+                    binding.inputCalcType.setText(v, false);
                 }
+            }
+        });
+
+        appPreferenceViewModel.getExposureDistance().observe(getViewLifecycleOwner(), v -> {
+            if (binding == null) return;
+            if (v != null && !v.isEmpty() && binding.inputDistance.getText().toString().isEmpty()) {
+                binding.inputDistance.setText(v);
             }
         });
 
@@ -109,15 +166,43 @@ public class ExposureSettingFragment extends Fragment {
                 requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
         binding.btnSave.setOnClickListener(v -> {
-            List<String> selectedIds = collectCheckedIds();
-            if (selectedIds.isEmpty()) {
-                binding.tvSelectionError.setVisibility(View.VISIBLE);
-                Toast.makeText(requireContext(), "Please select at least one calculation", Toast.LENGTH_SHORT).show();
+            if (selectedDataset == null) {
+                binding.inputDatasetLayout.setError("Please select a dataset from the list");
+                Toast.makeText(requireContext(), "Please select a dataset from the list", Toast.LENGTH_SHORT).show();
                 return;
             }
-            binding.tvSelectionError.setVisibility(View.GONE);
+            binding.inputDatasetLayout.setError(null);
 
-            appPreferenceViewModel.setSelectedExposurePresetIds(selectedIds);
+            String calcTypeValue = selectedCalcType != null
+                    ? selectedCalcType.getValue()
+                    : binding.inputCalcType.getText().toString().trim();
+            if (calcTypeValue.isEmpty()) {
+                binding.inputCalcTypeLayout.setError("Please select a calculation type");
+                Toast.makeText(requireContext(), "Please select a calculation type", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            binding.inputCalcTypeLayout.setError(null);
+
+            String distanceText = binding.inputDistance.getText().toString().trim();
+            double distanceValue;
+            try {
+                distanceValue = Double.parseDouble(distanceText);
+            } catch (NumberFormatException e) {
+                binding.inputDistanceLayout.setError("Enter a valid distance");
+                Toast.makeText(requireContext(), "Enter a valid distance", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (distanceValue <= 0) {
+                binding.inputDistanceLayout.setError("Distance must be greater than 0");
+                Toast.makeText(requireContext(), "Distance must be greater than 0", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            binding.inputDistanceLayout.setError(null);
+
+            appPreferenceViewModel.setExposureDataset(selectedDataset.getIri());
+            appPreferenceViewModel.setExposureDatasetTableName(selectedDataset.getDerivedTableName());
+            appPreferenceViewModel.setExposureCalcType(calcTypeValue);
+            appPreferenceViewModel.setExposureDistance(distanceText);
 
             if (pendingCalcDate != null && !pendingCalcDate.isEmpty()) {
                 Bundle result = new Bundle();
@@ -131,39 +216,19 @@ public class ExposureSettingFragment extends Fragment {
         });
     }
 
-    private void buildChecklistRows() {
-        checkBoxesById.clear();
-        binding.checklistContainer.removeAllViews();
-
-        int verticalPadding = Math.round(6 * getResources().getDisplayMetrics().density);
-        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
-            MaterialCheckBox checkBox = new MaterialCheckBox(requireContext());
-            checkBox.setText(preset.getDisplayName());
-            checkBox.setTextSize(15f);
-            checkBox.setPadding(checkBox.getPaddingLeft(), verticalPadding, checkBox.getPaddingRight(), verticalPadding);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            checkBox.setLayoutParams(lp);
-            checkBox.setOnClickListener(v -> {
-                hasUserEditedSelection = true;
-                binding.tvSelectionError.setVisibility(View.GONE);
-            });
-
-            binding.checklistContainer.addView(checkBox);
-            checkBoxesById.put(preset.getId(), checkBox);
-        }
-    }
-
-    private List<String> collectCheckedIds() {
-        List<String> ids = new ArrayList<>();
-        for (Map.Entry<String, MaterialCheckBox> entry : checkBoxesById.entrySet()) {
-            if (entry.getValue().isChecked()) {
-                ids.add(entry.getKey());
+    /** Re-selects the saved dataset in the dropdown once both the saved IRI and the dataset list are loaded. */
+    private void restoreDatasetSelection() {
+        if (binding == null || selectedDataset != null) return;
+        List<ExposureDataset> datasets = appPreferenceViewModel.getAvailableDatasets().getValue();
+        String savedIri = appPreferenceViewModel.getExposureDataset().getValue();
+        if (datasets == null || datasets.isEmpty() || savedIri == null || savedIri.isEmpty()) return;
+        for (ExposureDataset d : datasets) {
+            if (d.getIri().equals(savedIri)) {
+                selectedDataset = d;
+                binding.inputDataset.setText(d.getLabel(), false);
+                return;
             }
         }
-        return ids;
     }
 
     // ---- "Show datasets on map" ---------------------------------------------------------------------------
@@ -331,7 +396,6 @@ public class ExposureSettingFragment extends Fragment {
         datasetBoxes.clear();
         datasetSwatches.clear();
         datasetOptions.clear();
-        checkBoxesById.clear();
         binding = null;
     }
 }
