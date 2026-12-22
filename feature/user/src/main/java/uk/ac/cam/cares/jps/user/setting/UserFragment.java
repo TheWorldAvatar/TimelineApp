@@ -35,6 +35,7 @@ public class UserFragment extends Fragment {
         accountViewModel = new ViewModelProvider(this).get(UserAccountViewModel.class);
         accountViewModel.getShouldShowSessionExpired().observe(getViewLifecycleOwner(), hasExpired -> {
             if (hasExpired) {
+                accountViewModel.clearSessionExpired();
                 accountViewModel.getSessionExpiredDialog(this).show();
             }
         });

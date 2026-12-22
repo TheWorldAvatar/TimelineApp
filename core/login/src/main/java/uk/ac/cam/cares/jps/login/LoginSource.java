@@ -180,6 +180,23 @@ public class LoginSource {
     public void doAuth(RepositoryCallback<Intent> callback) {
         LOGGER.info("doAuth");
 
+        // Server configuration was never fetched (e.g. app started offline). Waiting on the latch
+        // would freeze the UI, so report the error and fetch again for the next attempt.
+        if (authStateManager.getCurrent().getAuthorizationServiceConfiguration() == null) {
+            callback.onFailure(new AccountException(CONNECTION_ERROR));
+            executor.submit(() -> initializeAppAuth(new RepositoryCallback<Boolean>() {
+                @Override
+                public void onSuccess(Boolean result) {
+                }
+
+                @Override
+                public void onFailure(Throwable error) {
+                    LOGGER.warn("Still unable to reach the login server", error);
+                }
+            }));
+            return;
+        }
+
         try {
             authIntentLatch.await();
         } catch (InterruptedException ex) {
@@ -205,6 +222,8 @@ public class LoginSource {
                     response.createTokenExchangeRequest(),
                     new TokenResponseCallback(repositoryCallback),
                     repositoryCallback);
+        } else {
+            repositoryCallback.onFailure(new AccountException(LOGIN_FAILURE));
         }
     }
 
@@ -266,7 +285,9 @@ public class LoginSource {
             if (ex == null) {
                 callback.onSuccess(accessToken);
             } else {
-                callback.onFailure(new AccountException("Failed to refresh access token"));
+                // general errors (e.g. no network) do not mean the session has ended
+                callback.onFailure(new AccountException(ex.type == AuthorizationException.TYPE_GENERAL_ERROR
+                        ? CONNECTION_ERROR : SESSION_EXPIRED));
             }
         });
     }
@@ -280,7 +301,9 @@ public class LoginSource {
             authStateManager.replace(authStateManager.getCurrent());
             if (ex != null) {
                 LOGGER.warn("Failed to refresh access token. Reauthorization is needed.");
-                callback.onFailure(new AccountException(SESSION_EXPIRED));
+                callback.onFailure(new AccountException(ex.type == AuthorizationException.TYPE_GENERAL_ERROR
+                        ? CONNECTION_ERROR : SESSION_EXPIRED));
+                return;
             }
 
             String userInfoEndpoint = getUserInfoEndPoint();
@@ -298,7 +321,8 @@ public class LoginSource {
                     },
                     error -> {
                         LOGGER.warn(NO_UER_INFO_RETRIEVED);
-                        callback.onFailure(new AccountException(NO_UER_INFO_RETRIEVED));
+                        boolean rejected = error.networkResponse != null && error.networkResponse.statusCode == 401;
+                        callback.onFailure(new AccountException(rejected ? SESSION_EXPIRED : NO_UER_INFO_RETRIEVED));
                     }) {
                 public Map<String, String> getHeaders() {
                     Map<String, String> params = new HashMap<>();

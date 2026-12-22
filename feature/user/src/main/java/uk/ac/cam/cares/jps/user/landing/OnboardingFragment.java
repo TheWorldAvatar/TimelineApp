@@ -5,6 +5,7 @@ import static android.app.Activity.RESULT_CANCELED;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -84,6 +85,7 @@ public class OnboardingFragment extends Fragment {
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
                     if (result.getResultCode() == RESULT_CANCELED) {
+                        hideLoading();
                         Toast.makeText(requireContext(), R.string.login_canceled, Toast.LENGTH_SHORT).show();
                     } else {
                         showLoading();
@@ -93,8 +95,11 @@ public class OnboardingFragment extends Fragment {
         );
 
         loginViewModel.getHasLogin().observe(getViewLifecycleOwner(), hasLogin -> {
-            hideLoading();
-            if (hasLogin) {
+            if (!hasLogin) {
+                hideLoading();
+            } else {
+                // keep the spinner up until the timeline replaces this screen
+                showLoading();
                 initLoginDependentViewModel();
                 sensorViewModel.registerPhoneToUser();
 
@@ -125,7 +130,18 @@ public class OnboardingFragment extends Fragment {
 
         loginViewModel.getLoginIntent().observe(getViewLifecycleOwner(), intent -> {
             if (intent != null) {
+                // consume the intent so the browser is not reopened when the view is recreated
+                loginViewModel.clearLoginIntent();
                 authorizationLauncher.launch(intent);
+            }
+        });
+
+        // any login failure brings the sign in button back and says why
+        loginViewModel.getToastErrorMessage().observe(getViewLifecycleOwner(), message -> {
+            if (message != -1) {
+                hideLoading();
+                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
+                loginViewModel.clearToastErrorMessage();
             }
         });
 
@@ -236,6 +252,11 @@ public class OnboardingFragment extends Fragment {
 
     private void setupButtons() {
         binding.signInOrUpButton.setOnClickListener(v -> {
+            // no network at all: stay here rather than opening a browser page that cannot load
+            if (requireContext().getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
+                Toast.makeText(requireContext(), R.string.connection_error, Toast.LENGTH_SHORT).show();
+                return;
+            }
             showLoading();
             loginViewModel.doAuth();
         });
@@ -256,6 +277,7 @@ public class OnboardingFragment extends Fragment {
         accountViewModel = new ViewModelProvider(this).get(UserAccountViewModel.class);
         sensorViewModel.getHasAccountError().observe(getViewLifecycleOwner(), hasAccountError -> {
             if (hasAccountError) {
+                sensorViewModel.clearAccountError();
                 accountViewModel.getSessionExpiredDialog(this).show();
             }
         });

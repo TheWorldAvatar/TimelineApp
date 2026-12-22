@@ -45,6 +45,11 @@ public class RecordingState {
         _isRecording.setValue(isRecording);
     }
 
+    /** Call on the main thread once the error has been shown, so it is not replayed. */
+    public void clearAccountError() {
+        _hasAccountError.setValue(false);
+    }
+
     public void postHasAccountError(Boolean hasAccountError) {
         _hasAccountError.postValue(hasAccountError);
     }

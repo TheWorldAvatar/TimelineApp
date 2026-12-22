@@ -134,6 +134,14 @@ public class LoginViewModel extends ViewModel {
         notApproved.setValue(false);
     }
 
+    public void clearToastErrorMessage() {
+        toastErrorMessage.setValue(-1);
+    }
+
+    public void clearLoginIntent() {
+        loginIntent.setValue(null);
+    }
+
     public MutableLiveData<Intent> getLoginIntent() {
         return loginIntent;
     }

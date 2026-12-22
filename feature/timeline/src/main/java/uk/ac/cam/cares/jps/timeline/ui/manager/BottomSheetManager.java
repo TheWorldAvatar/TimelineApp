@@ -1413,7 +1413,7 @@ public class BottomSheetManager {
             if (error == null) {
                 return;
             }
-            if (error instanceof AccountException) {
+            if (AccountException.isSessionExpired(error)) {
                 sessionExpiredDialog.show();
             } else if (error instanceof SensorCollectionStateException) {
                 errorBottomSheet.setErrorType(ErrorBottomSheet.ErrorType.ACCOUNT_ERROR);

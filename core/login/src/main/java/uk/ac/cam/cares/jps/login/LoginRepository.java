@@ -189,7 +189,7 @@ public class LoginRepository {
                         callback.onFailure(new Throwable("cancelled"));
                     } else {
                         loginSource.authStateManager.clearLoginState();
-                        String userId = user.getId();
+                        String userId = user != null ? user.getId() : "";
                         user = null;
                         callback.onSuccess(new Pair<>(true, userId));
                     }
@@ -208,6 +208,7 @@ public class LoginRepository {
                 .setMessage(R.string.session_expired)
                 .setPositiveButton(R.string.ok, (dialogInterface, i) -> {
                     loginSource.authStateManager.clearLoginState();
+                    user = null;
                     NavDeepLinkRequest request = NavDeepLinkRequest.Builder
                             .fromUri(Uri.parse(fragment.getString(uk.ac.cam.cares.jps.utils.R.string.onboarding_fragment_link)))
                             .build();
