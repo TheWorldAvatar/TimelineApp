@@ -27,7 +27,6 @@ import uk.ac.cam.cares.jps.sensor.source.handler.SensorType;
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timelinemap.databinding.FragmentUserDialogBinding;
 import uk.ac.cam.cares.jps.ui.base.UiUtils;
-import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.UserAccountViewModel;
 
 @AndroidEntryPoint
@@ -35,7 +34,6 @@ public class UserDialogFragment extends DialogFragment {
     private FragmentUserDialogBinding binding;
     private UserAccountViewModel userAccountViewModel;
     private RecordingViewModel recordingViewModel;
-    private DisplayOptionsViewModel displayOptionsViewModel;
 
     public static void show(@NonNull FragmentManager fragmentManager) {
         UserDialogFragment dialog = new UserDialogFragment();
@@ -48,7 +46,6 @@ public class UserDialogFragment extends DialogFragment {
         binding = FragmentUserDialogBinding.inflate(inflater, container, false);
         userAccountViewModel = new ViewModelProvider(requireActivity()).get(UserAccountViewModel.class);
         recordingViewModel = new ViewModelProvider(this).get(RecordingViewModel.class);
-        displayOptionsViewModel = new ViewModelProvider(requireActivity()).get(DisplayOptionsViewModel.class);
         userAccountViewModel.registerForLogoutResult(this);
         binding.setLifecycleOwner(getViewLifecycleOwner());
         binding.setUserAccountViewModel(userAccountViewModel);
@@ -68,12 +65,6 @@ public class UserDialogFragment extends DialogFragment {
             int active = sensors != null ? sensors.size() : 0;
             int total = SensorType.values().length;
             binding.sensorSettingSubtitle.setText(active + " of " + total + " sensors active");
-        });
-
-        displayOptionsViewModel.trajectoryView.observe(getViewLifecycleOwner(), mode -> {
-            boolean isActivity = mode == DisplayOptionsViewModel.TrajectoryView.ACTIVITY;
-            binding.displayOptionsSubtitle.setText(
-                    isActivity ? "Colour by Activity mode" : "Colour by Trips & visits");
         });
 
         userAccountViewModel.getLogoutStatus().observe(getViewLifecycleOwner(), status -> {

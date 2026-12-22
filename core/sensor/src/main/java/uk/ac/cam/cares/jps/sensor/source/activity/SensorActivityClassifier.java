@@ -30,7 +30,6 @@ import uk.ac.cam.cares.jps.sensor.source.handler.LocationHandler;
 public class SensorActivityClassifier implements SensorEventListener {
 
     // ---- timing -----------------------------------------------------------------------------
-    public static final boolean SPEED_ONLY_MODE = true;
     private static final double SPEED_ONLY_STILL_MAX = 0.3;   // m/s (~1 km/h), below = still
     private static final double SPEED_ONLY_WALK_MAX = 2.8;    // m/s (~10 km/h), below = walking
     private static final double SPEED_ONLY_BIKE_MAX = 7.0;    // m/s (~25 km/h), below = bike, above = vehicle
@@ -219,7 +218,10 @@ public class SensorActivityClassifier implements SensorEventListener {
     }
 
     private void finishWindow(long now) {
-        if (SPEED_ONLY_MODE) {
+        // Mock location apps move the position without moving the phone, so only speed is meaningful
+        // then. With real data, use the accelerometer and steps as well.
+        if (locationHandler != null && locationHandler.isUseMockLocation()) {
+            recent.clear();   // don't smooth across a mode change
             finishWindowSpeedOnly(now);
             return;
         }
