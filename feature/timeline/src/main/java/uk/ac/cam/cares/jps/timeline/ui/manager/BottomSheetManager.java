@@ -1422,6 +1422,16 @@ public class BottomSheetManager {
 
         trajectoryViewModel.trajectoryError.observe(lifecycleOwner, error -> {
             if (error == null) {
+                // a new fetch has started or succeeded: put the normal panel back if the error one is up
+                if (errorBottomSheet.getBottomSheet().getParent() == bottomSheetContainer) {
+                    setBottomSheet(normalBottomSheet);
+                }
+                return;
+            }
+            // the repository wraps the login error, so look at the cause
+            if (AccountException.isSessionExpired(error.getCause())) {
+                trajectoryViewModel.clearTrajectoryError();
+                sessionExpiredDialog.show();
                 return;
             }
             if (error instanceof AccountException) {

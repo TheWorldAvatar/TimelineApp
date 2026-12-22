@@ -44,6 +44,8 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
 
     private static final Logger LOGGER = Logger.getLogger(String.valueOf(TrajectoryViewModel.class));
 
+    /** Identifies the newest trajectory request; replies to older ones are ignored. */
+    private int latestRequest;
     private LocalDate inFlightActivityDate;
     private ActivityTrajectory cachedActivityTrajectory;
 
@@ -114,6 +116,8 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
     }
 
     public void getTrajectory(LocalDate date) {
+        final int request = ++latestRequest;
+        _trajectoryError.setValue(null);
         _isFetchingTrajectory.setValue(true);
 
         long lowerbound = calculateLowerbound(date);
@@ -122,6 +126,7 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
         trajectoryRepository.getTrajectory(lowerbound, upperbound, new RepositoryCallback<>() {
             @Override
             public void onSuccess(String result) {
+                if (request != latestRequest) return;
                 TrajectoryByDate trajectoryByDate = new TrajectoryByDate(result, date);
                 ActivityTrajectory cached;
                 synchronized (TrajectoryViewModel.this) {
@@ -141,6 +146,10 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
 
             @Override
             public void onFailure(Throwable error) {
+                if (request != latestRequest) {
+                    LOGGER.warn("Ignoring failure of a superseded trajectory request", error);
+                    return;
+                }
                 _trajectoryError.postValue(error);
                 _isFetchingTrajectory.postValue(false);
             }
@@ -187,6 +196,10 @@ public class TrajectoryViewModel extends ViewModel implements SegmentClickInterf
                 return;
             }
         }
+    }
+
+    public void clearTrajectoryError() {
+        _trajectoryError.setValue(null);
     }
 
     public void removeAllClicked() {
