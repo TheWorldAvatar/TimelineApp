@@ -2,7 +2,6 @@
 <resources>
     <string name="host_with_port">http://10.0.94.242:58085</string>
 
-    <string name="trajectoryqueryagent_createLayer">trajectoryqueryagent/createLayer</string>
     <string name="trajectoryqueryagent_getDatesWithData">trajectoryqueryagent/getDatesWithData</string>
     <string name="useragent_registerphone">user-agent/registerPhone</string>
     <string name="geoserver_jwt_proxy_geoserver_twa_wfs">geoserver-jwt-proxy/geoserver/twa/wfs</string>
