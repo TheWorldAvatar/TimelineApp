@@ -89,6 +89,10 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                 viewModel.refreshCurrentMonth();
                 return true;
             }
+            if (item.getItemId() == R.id.action_profile && getActivity() instanceof AppDrawerHost) {
+                ((AppDrawerHost) getActivity()).openProfileDialog(getParentFragmentManager());
+                return true;
+            }
             return false;
         });
 
