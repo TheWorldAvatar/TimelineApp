@@ -5,7 +5,11 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
@@ -117,6 +121,40 @@ public class CompareTripsFragment extends Fragment {
         if (viewModel != null) {
             viewModel.refreshIfInvalidated();
         }
+    }
+
+    /** Time the day's exposure was calculated over, e.g. "3 h 20 min"; null if not known. */
+    @Nullable
+    private String durationText(ComparableTrip trip) {
+        long minutes = Math.round(viewModel.getCalculatedMs(trip.date) / 60000.0);
+        if (minutes <= 0) return null;
+        if (minutes < 60) return minutes + " min";
+        return (minutes / 60) + " h" + (minutes % 60 == 0 ? "" : " " + (minutes % 60) + " min");
+    }
+
+    /** Date with the calculated time in bold on a second line, so it sits next to the value. */
+    private CharSequence dateWithDuration(ComparableTrip trip, int durationColor) {
+        String duration = durationText(trip);
+        SpannableStringBuilder text = new SpannableStringBuilder(trip.dateLabel);
+        text.append('\n');
+        int start = text.length();
+        text.append(duration != null ? "over " + duration : "time unknown");
+        text.setSpan(new StyleSpan(Typeface.BOLD), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        text.setSpan(new ForegroundColorSpan(durationColor), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return text;
+    }
+
+    /** True if the longest calculated time is at least 25% longer than the shortest. */
+    private boolean durationsDiffer(List<ComparableTrip> trips) {
+        long min = Long.MAX_VALUE;
+        long max = 0L;
+        for (ComparableTrip trip : trips) {
+            long ms = viewModel.getCalculatedMs(trip.date);
+            if (ms <= 0) continue;
+            min = Math.min(min, ms);
+            max = Math.max(max, ms);
+        }
+        return max > 0 && max >= min * 1.25;
     }
 
     private List<ComparableTrip> readyTrips(List<ComparableTrip> selected) {
@@ -295,6 +333,27 @@ public class CompareTripsFragment extends Fragment {
             subTv.setMaxLines(1);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(subTv);
+
+            if (trip.hasMetrics()) {
+                String duration = durationText(trip);
+                TextView coverageTv = new TextView(requireContext());
+                LinearLayout.LayoutParams covLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                covLp.topMargin = dp(6);
+                coverageTv.setLayoutParams(covLp);
+                coverageTv.setText(duration != null
+                        ? "Calculated over " + duration : "Calculated time unavailable");
+                coverageTv.setTextColor(onSurface);
+                coverageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                coverageTv.setTypeface(null, Typeface.BOLD);
+                coverageTv.setPadding(dp(8), dp(4), dp(8), dp(4));
+                GradientDrawable covBg = new GradientDrawable();
+                covBg.setCornerRadius(dp(8));
+                covBg.setColor(Color.argb(36, Color.red(seriesColor),
+                        Color.green(seriesColor), Color.blue(seriesColor)));
+                coverageTv.setBackground(covBg);
+                infoCol.addView(coverageTv);
+            }
 
             row.addView(infoCol);
 
@@ -487,6 +546,16 @@ public class CompareTripsFragment extends Fragment {
             header.addView(bufTv);
             body.addView(header);
 
+            if (!isAvgMetric && durationsDiffer(selected)) {
+                TextView noteTv = new TextView(requireContext());
+                noteTv.setText("Totals cover different lengths of time");
+                noteTv.setTextColor(warnColor);
+                noteTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                noteTv.setTypeface(null, Typeface.BOLD);
+                noteTv.setPadding(0, dp(6), 0, 0);
+                body.addView(noteTv);
+            }
+
             if (minLabel != null && maxLabel != null && maxVal > minVal) {
                 TextView insightTv = new TextView(requireContext());
                 LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
@@ -539,10 +608,10 @@ public class CompareTripsFragment extends Fragment {
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 lblLp.setMarginStart(dp(8));
                 labelTv.setLayoutParams(lblLp);
-                labelTv.setText(trip.dateLabel);
-                labelTv.setTextColor(onSurface);
+                labelTv.setText(dateWithDuration(trip, onSurface));
+                labelTv.setTextColor(onSurfaceVariant);
                 labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-                labelTv.setMaxLines(1);
+                labelTv.setMaxLines(2);
                 labelTv.setEllipsize(TextUtils.TruncateAt.END);
                 topRow.addView(labelTv);
 
@@ -719,6 +788,10 @@ public class CompareTripsFragment extends Fragment {
             float maxTextPx = Math.max(
                     measurer.getPaint().measureText(TripPickerAdapter.SLOT_LETTERS[i]),
                     measurer.getPaint().measureText(trip.dateLabel));
+            String headDuration = durationText(trip);
+            if (headDuration != null) {
+                maxTextPx = Math.max(maxTextPx, measurer.getPaint().measureText(headDuration));
+            }
             for (String[] combo : combos.values()) {
                 MetricEntry m = trip.findMetric(combo[0], combo[1], combo[2]);
                 String text = m != null ? m.displayValue : "–";
@@ -765,6 +838,18 @@ public class CompareTripsFragment extends Fragment {
             dateSubTv.setTextColor(onSurfaceVariant);
             dateSubTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
             colHead.addView(dateSubTv);
+
+            String columnDuration = durationText(selected.get(i));
+            if (columnDuration != null) {
+                TextView durationTv = new TextView(requireContext());
+                durationTv.setGravity(Gravity.END);
+                durationTv.setMaxLines(1);
+                durationTv.setText(columnDuration);
+                durationTv.setTextColor(onSurface);
+                durationTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                durationTv.setTypeface(null, Typeface.BOLD);
+                colHead.addView(durationTv);
+            }
 
             headerRow.addView(colHead);
         }

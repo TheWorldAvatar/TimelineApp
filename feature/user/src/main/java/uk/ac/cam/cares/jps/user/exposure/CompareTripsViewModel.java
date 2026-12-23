@@ -1438,6 +1438,24 @@ public class CompareTripsViewModel extends ViewModel {
         }
     }
 
+    /**
+     * Length of the time windows the day's exposure was calculated over, with overlaps counted once.
+     * GPS gaps inside a window are included. 0 if the day's sessions are not loaded.
+     */
+    public long getCalculatedMs(LocalDate day) {
+        DayTrajectoryInfo info = trajectoryCacheByDay.get(day);
+        if (info == null) return 0L;
+        List<SessionWindow> windows = new ArrayList<>(buildQueryableSessions(info.sessions));
+        windows.sort(Comparator.comparingLong(w -> w.startMs));
+        long total = 0L;
+        long countedUntil = 0L;
+        for (SessionWindow w : windows) {
+            total += Math.max(0L, w.endMs - Math.max(w.startMs, countedUntil));
+            countedUntil = Math.max(countedUntil, w.endMs);
+        }
+        return total;
+    }
+
     private List<SessionWindow> buildQueryableSessions(List<SessionWindow> allSessions) {
         List<SessionWindow> tripOnly = new ArrayList<>();
         for (SessionWindow sw : allSessions) {
