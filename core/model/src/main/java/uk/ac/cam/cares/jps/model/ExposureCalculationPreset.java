@@ -1,12 +1,19 @@
 package uk.ac.cam.cares.jps.model;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Scanner;
 import java.util.Set;
 
 /**
@@ -34,73 +41,70 @@ public class ExposureCalculationPreset {
         }
     }
 
-    /**
-     * Central hardcoded checklist configuration.
-     * Update the dataset IRIs, calculation types, and distances here as needed.
-     */
-    private static final List<ExposureCalculationPreset> ALL_PRESETS = Collections.unmodifiableList(
-            Arrays.asList(
-                    new ExposureCalculationPreset(
-                            "hawker_centre",
-                            "Hawker Centre",
-                            "https://theworldavatar.io/kg/952db046-2282-4af1-a351-be715b6d8c95",
-                            Collections.singletonList(
-                                    new CalculationRequestSpec("TrajectoryCount", "400")
-                            )
-                    ),
-                    new ExposureCalculationPreset(
-                            "sports_facility",
-                            "Sports Facility",
-                            "https://theworldavatar.io/kg/41be7f37-3181-427b-ba02-8101e2f1e636",
-                            Collections.singletonList(
-                                    new CalculationRequestSpec("TrajectoryCount", "400")
-                            )
-                    ),
-                    new ExposureCalculationPreset(
-                            "dengue_clusters",
-                            "Dengue Clusters",
-                            "https://theworldavatar.io/kg/e43a556a-5968-464d-864a-c122987a2dc2",
-                            Arrays.asList(
-                                    new CalculationRequestSpec("TrajectoryArea", "400"),
-                                    new CalculationRequestSpec("TrajectoryCount", "400")
-                            )
-                    ),
-                    new ExposureCalculationPreset(
-                            "ndvi_raster",
-                            "NDVI",
-                            "https://theworldavatar.io/kg/aaa43af6-e7cc-43c8-9f27-07499b0b47c3",
-                            Arrays.asList(
-                                    new CalculationRequestSpec("TrajectoryRasterArea", "100"),
-                                    new CalculationRequestSpec("TrajectoryAreaWeightedSum", "100")
-                            ),
-                            true
-                    )
-            )
-    );
+    private static final String CONFIG_FILE = "exposure_datasets.json";
+
+    /** Checklist entries, read from src/main/resources/exposure_datasets.json in this module. */
+    private static final List<ExposureCalculationPreset> ALL_PRESETS = loadPresets();
+
+    private static List<ExposureCalculationPreset> loadPresets() {
+        try (InputStream in = ExposureCalculationPreset.class.getClassLoader()
+                .getResourceAsStream(CONFIG_FILE)) {
+            if (in == null) {
+                throw new IllegalStateException(CONFIG_FILE + " is missing");
+            }
+            String text = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+            JSONArray datasets = new JSONObject(text).getJSONArray("datasets");
+            List<ExposureCalculationPreset> presets = new ArrayList<>();
+            Set<String> ids = new HashSet<>();
+            for (int i = 0; i < datasets.length(); i++) {
+                JSONObject dataset = datasets.getJSONObject(i);
+                JSONArray calculations = dataset.getJSONArray("calculations");
+                List<CalculationRequestSpec> requests = new ArrayList<>();
+                for (int j = 0; j < calculations.length(); j++) {
+                    JSONObject calculation = calculations.getJSONObject(j);
+                    requests.add(new CalculationRequestSpec(
+                            calculation.getString("type"), calculation.getString("distance")));
+                }
+                String id = dataset.getString("id");
+                if (!ids.add(id)) {
+                    throw new IllegalStateException("Duplicate id in " + CONFIG_FILE + ": " + id);
+                }
+                presets.add(new ExposureCalculationPreset(id, dataset.getString("name"),
+                        dataset.getString("iri"), requests, dataset.optBoolean("raster", false),
+                        dataset.optString("layer", "")));
+            }
+            return Collections.unmodifiableList(presets);
+        } catch (IOException | JSONException e) {
+            throw new IllegalStateException("Cannot read " + CONFIG_FILE, e);
+        }
+    }
 
     private final String id;
     private final String displayName;
     private final String datasetIri;
     private final List<CalculationRequestSpec> requests;
     private final boolean raster;
+    private final String layer;
 
     public ExposureCalculationPreset(String id,
                                      String displayName,
                                      String datasetIri,
                                      List<CalculationRequestSpec> requests) {
-        this(id, displayName, datasetIri, requests, false);
+        this(id, displayName, datasetIri, requests, false, "");
     }
 
     public ExposureCalculationPreset(String id,
                                      String displayName,
                                      String datasetIri,
                                      List<CalculationRequestSpec> requests,
-                                     boolean raster) {
+                                     boolean raster,
+                                     String layer) {
         this.id = id;
         this.displayName = displayName;
         this.datasetIri = datasetIri;
         this.requests = Collections.unmodifiableList(new ArrayList<>(requests));
         this.raster = raster;
+        this.layer = layer.trim();
     }
 
     public boolean isRaster() {
@@ -123,7 +127,9 @@ public class ExposureCalculationPreset {
         return requests;
     }
 
+    /** GeoServer layer name: "layer" from the config if given, otherwise derived from the name. */
     public String getTableName() {
+        if (!layer.isEmpty()) return layer;
         return displayName.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", "_");
     }
 

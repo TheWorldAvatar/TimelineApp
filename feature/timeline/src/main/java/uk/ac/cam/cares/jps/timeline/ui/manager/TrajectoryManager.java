@@ -102,7 +102,6 @@ public class TrajectoryManager {
     private boolean clickListenerRegistered = false;
     private final TripAgentViewModel tripAgentViewModel;
     private long lastHandledTripsCompletionMs = 0L;
-    private long lastHandledCompletionMs = 0L;
     private LocalDate pendingAutoRefreshDate = null;
     private TrajectorySegment pendingReselectSegment = null;
     private boolean hadEmptyTrajectoryBeforeRefresh = false;
@@ -151,33 +150,13 @@ public class TrajectoryManager {
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
 
-        // Run the trip agent and exposure calculation periodically when visible and NOT recording
+        // Run the trip agent periodically when visible and NOT recording
         new AutoTripRunner(
                 fragment.getViewLifecycleOwner(),
                 tripAgentViewModel,
                 normalBottomSheetViewModel,
                 recordingViewModel
         );
-
-        // "Run Calculation" button on the Developer Options screen (DisplayOptionsFragment, feature:user).
-        // That button only sets a flag in the activity-scoped DisplayOptionsViewModel; nothing used to
-        // listen to it, so no request ever reached the trip agent / exposure calculation agent.
-        displayOptionsViewModel.runCalculationRequested.observe(fragment.getViewLifecycleOwner(), requested -> {
-            if (!Boolean.TRUE.equals(requested)) {
-                return;
-            }
-            // consume the request straight away: the flag stays true after the settings screen closes, and
-            // this view is recreated when we navigate back, so without this it would re-fire every time
-            displayOptionsViewModel.clearRunCalculationRequest();
-            // same chain as AutoTripRunner: trip agent (process_trajectory_for_timeline), poll until the job
-            // finishes, then exposure-calculation-agent (calculate_exposure_for_timeline). runTripAgent
-            // ignores the call if a run is already in progress, so this cannot overlap the automatic timer.
-            tripAgentViewModel.runTripAgent(normalBottomSheetViewModel.selectedDate.getValue());
-        });
-
-        // drives the button's "Calculating…" / disabled state on the settings screen
-        tripAgentViewModel.isRunning.observe(fragment.getViewLifecycleOwner(),
-                running -> displayOptionsViewModel.setCalculationRunning(Boolean.TRUE.equals(running)));
 
         // Fetch trajectory & dates as soon as the trip agent finishes creating trips
         tripAgentViewModel.tripsCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
@@ -188,19 +167,10 @@ public class TrajectoryManager {
             handleTripsCompleted(completion);
         });
 
-        // Automatically refresh trajectory & dates after the calculation agent finishes running
-        tripAgentViewModel.calculationCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
-            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
-                return;
-            }
-            lastHandledCompletionMs = completion.completedAtMs;
-            handleCalculationCompleted(completion);
-        });
-
         // failures were never surfaced anywhere; show them so a failing agent call is visible
         tripAgentViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
             if (error != null) {
-                Toast.makeText(mapView.getContext(), "Calculation failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(mapView.getContext(), "Trip processing failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
 
@@ -284,38 +254,6 @@ public class TrajectoryManager {
         if (targetDate.equals(selectedDate)) {
             pendingAutoRefreshDate = targetDate;
             pendingReselectSegment = trajectoryViewModel.clickedSegment.getValue();
-            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
-                    || currentTrajectory.getTrajectoryStr() == null
-                    || currentTrajectory.getTrajectoryStr().isEmpty();
-            trajectoryViewModel.getTrajectory(targetDate);
-        }
-    }
-
-    private void handleCalculationCompleted(TripAgentViewModel.CalculationCompletion completion) {
-        LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
-        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
-        if (targetDate == null) {
-            return;
-        }
-
-        // Invalidate cached per-segment exposure metrics so fresh scores load when tapped or viewed
-        if (completion.exposureUpdated && currentTrajectory != null
-                && targetDate.equals(currentTrajectory.getDate())) {
-            for (TrajectorySegment seg : currentTrajectory.getTrajectorySegments()) {
-                exposureFeatureInfoViewModel.invalidateTimelineResults(seg.getStartTime(), seg.getEndTime());
-            }
-        }
-        TrajectorySegment currentlyClicked = trajectoryViewModel.clickedSegment.getValue();
-        if (completion.exposureUpdated && currentlyClicked != null) {
-            exposureFeatureInfoViewModel.invalidateTimelineResults(
-                    currentlyClicked.getStartTime(), currentlyClicked.getEndTime());
-        }
-
-        normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
-
-        if (targetDate.equals(selectedDate)) {
-            pendingAutoRefreshDate = targetDate;
-            pendingReselectSegment = currentlyClicked;
             hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
                     || currentTrajectory.getTrajectoryStr() == null
                     || currentTrajectory.getTrajectoryStr().isEmpty();

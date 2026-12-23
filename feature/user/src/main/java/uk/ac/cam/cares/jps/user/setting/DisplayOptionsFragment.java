@@ -67,19 +67,6 @@ public class DisplayOptionsFragment extends Fragment {
         binding.displayTopAppbar.setNavigationOnClickListener(v ->
                 requireActivity().getOnBackPressedDispatcher().onBackPressed());
 
-        // 1. Run Calculation button
-        displayOptionsViewModel.isCalculationRunning.observe(getViewLifecycleOwner(), isRunning -> {
-            boolean running = Boolean.TRUE.equals(isRunning);
-            binding.runCalculationButton.setEnabled(!running);
-            binding.runCalculationButton.setText(running ? "Calculating…" : "Run Calculation");
-        });
-
-        binding.runCalculationButton.setOnClickListener(v -> {
-            displayOptionsViewModel.requestRunCalculation();
-            Toast.makeText(requireContext(), "Starting calculation…", Toast.LENGTH_SHORT).show();
-            requireActivity().getOnBackPressedDispatcher().onBackPressed();
-        });
-
         // 2. Mock location toggle
         setupMockLocationToggle();
 

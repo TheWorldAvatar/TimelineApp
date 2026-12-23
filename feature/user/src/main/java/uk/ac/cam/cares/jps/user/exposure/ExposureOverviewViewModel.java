@@ -202,55 +202,6 @@ public class ExposureOverviewViewModel extends ViewModel {
         applyFilter(snapshotDays(), newFilter);
     }
 
-    public void triggerCalculationForDay(LocalDate date) {
-        if (date == null || runningDates.contains(date)) return;
-        String previousSignature = buildDaySignature(date);
-        runningDates.add(date);
-        updateSingleDayStatus(date, DayStatus.RUNNING);
-
-        ZoneId zone = ZoneId.systemDefault();
-        long lowerbound = date.atStartOfDay(zone).toInstant().toEpochMilli();
-        long upperbound = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-
-        tripAgentRepository.runTripAgent(lowerbound, upperbound, new RepositoryCallback<>() {
-            @Override
-            public void onSuccess(String tripResult) {
-                exposureCalcRepository.triggerCalculation(lowerbound, upperbound, new RepositoryCallback<>() {
-                    @Override
-                    public void onSuccess(String result) {
-                        runningDates.remove(date);
-                        long now = System.currentTimeMillis();
-                        cachePrefs.edit().remove(date.toString()).apply();
-                        compareCachePrefs.edit()
-                                .remove(date.toString())
-                                .putLong("__calc_ms|" + date, now)
-                                .putLong(KEY_LAST_CALC_MS, now)
-                                .apply();
-                        trajMetaCachePrefs.edit()
-                                .remove("day|" + date)
-                                .apply();
-                        mainHandler.postDelayed(() ->
-                                refreshSingleDay(date, loadGeneration, previousSignature, true), 1500L);
-                    }
-
-                    @Override
-                    public void onFailure(Throwable throwable) {
-                        runningDates.remove(date);
-                        _error.postValue("Calculation failed for " + date + ".");
-                        refreshSingleDay(date, loadGeneration, previousSignature, false);
-                    }
-                });
-            }
-
-            @Override
-            public void onFailure(Throwable throwable) {
-                runningDates.remove(date);
-                _error.postValue("Trip detection failed for " + date + ".");
-                refreshSingleDay(date, loadGeneration, previousSignature, false);
-            }
-        });
-    }
-
     private void loadMonth(YearMonth month, boolean forceRefresh) {
         int generation = ++loadGeneration;
         lastLoadedCalcMs = cachePrefs.getLong(KEY_LAST_CALC_MS, 0L);

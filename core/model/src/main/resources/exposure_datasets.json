@@ -1,0 +1,71 @@
+{
+  "_help": "Add one entry to 'datasets' per checklist item, then rebuild the app. id: unique, never change it once released. name: shown in the checklist. iri: dataset IRI. raster: true for raster data. layer: optional GeoServer layer name without 'twa:', if it differs from the name in lowercase with underscores. calculations: one per run; distance is in metres.",
+  "datasets": [
+    {
+      "id": "hawker_centre",
+      "name": "Hawker Centre",
+      "iri": "https://theworldavatar.io/kg/952db046-2282-4af1-a351-be715b6d8c95",
+      "calculations": [
+        {
+          "type": "TrajectoryCount",
+          "distance": 400
+        }
+      ]
+    },
+    {
+      "id": "sports_facility",
+      "name": "Sports Facility",
+      "iri": "https://theworldavatar.io/kg/41be7f37-3181-427b-ba02-8101e2f1e636",
+      "calculations": [
+        {
+          "type": "TrajectoryCount",
+          "distance": 400
+        }
+      ]
+    },
+    {
+      "id": "dengue_clusters",
+      "name": "Dengue Clusters",
+      "iri": "https://theworldavatar.io/kg/e43a556a-5968-464d-864a-c122987a2dc2",
+      "calculations": [
+        {
+          "type": "TrajectoryArea",
+          "distance": 400
+        },
+        {
+          "type": "TrajectoryCount",
+          "distance": 400
+        }
+      ]
+    },
+    {
+      "id": "ndvi_raster",
+      "name": "NDVI",
+      "layer": "ndvi_raster",
+      "iri": "https://theworldavatar.io/kg/aaa43af6-e7cc-43c8-9f27-07499b0b47c3",
+      "raster": true,
+      "calculations": [
+        {
+          "type": "TrajectoryRasterArea",
+          "distance": 100
+        },
+        {
+          "type": "TrajectoryAreaWeightedSum",
+          "distance": 100
+        }
+      ]
+    },
+    {
+      "id": "cambridge_food_retail",
+      "name": "Cambridge food retail",
+      "layer": "cambridge_food",
+      "iri": "https://theworldavatar.io/kg/9368052d-5f24-4f12-a02f-fb2692fbd911",
+      "calculations": [
+        {
+          "type": "TrajectoryCount",
+          "distance": 400
+        }
+      ]
+    }
+  ]
+}

@@ -114,26 +114,6 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
 
         viewModel.filter.observe(getViewLifecycleOwner(), this::updateFilterSelection);
 
-        getParentFragmentManager().setFragmentResultListener(
-                ExposureSettingFragment.RESULT_KEY_AUTO_CALCULATE,
-                getViewLifecycleOwner(),
-                (requestKey, result) -> {
-                    String dateStr = result.getString(ExposureSettingFragment.RESULT_CALC_DATE);
-                    if (dateStr == null || dateStr.isEmpty()) return;
-                    try {
-                        LocalDate date = LocalDate.parse(dateStr);
-                        Toast.makeText(requireContext(),
-                                "Starting exposure calculation for " + date,
-                                Toast.LENGTH_SHORT).show();
-                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                            if (viewModel != null) {
-                                viewModel.triggerCalculationForDay(date);
-                            }
-                        }, 150);
-                    } catch (Exception ignored) {
-                    }
-                });
-
         viewModel.selectedMonth.observe(getViewLifecycleOwner(), month -> {
             if (month == null) return;
             binding.tvMonthTitle.setText(month.format(MONTH_FORMAT));

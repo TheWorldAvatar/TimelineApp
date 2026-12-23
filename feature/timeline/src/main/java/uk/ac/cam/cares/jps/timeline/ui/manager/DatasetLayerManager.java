@@ -849,9 +849,14 @@ public class DatasetLayerManager {
             boolean hasPoint = containsGeometryType(geoJsonObject, "Point", "MultiPoint");
 
             if (!style.styleSourceExists(sourceId(datasetId))) {
-                JSONObject sourceJson = new JSONObject().put("type", "geojson").put("data", geoJsonObject);
-                style.addStyleSource(sourceId(datasetId),
+                // Pass the GeoJSON as a string, the same way the trajectory layer does
+                JSONObject sourceJson = new JSONObject().put("type", "geojson").put("data", geoJson);
+                Expected<String, None> added = style.addStyleSource(sourceId(datasetId),
                         Objects.requireNonNull(Value.fromJson(sourceJson.toString()).getValue()));
+                LOGGER.info("Dataset '" + datasetId + "': "
+                        + geoJsonObject.optJSONArray("features").length() + " features, "
+                        + geoJson.length() + " characters, source "
+                        + (added.isError() ? "failed: " + added.getError() : "added"));
             }
             LayerPosition belowTrajectory = findPositionBelowTrajectory(style);
             if (hasPolygon) addPolygonLayers(style, datasetId, colour, belowTrajectory);

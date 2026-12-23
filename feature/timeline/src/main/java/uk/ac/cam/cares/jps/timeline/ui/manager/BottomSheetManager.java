@@ -141,7 +141,6 @@ public class BottomSheetManager {
     private boolean syncingHorizontalScroll = false;
     private boolean tripDetailCollapsed = false;
     private Double activeBufferMeters = null;
-    private long lastHandledCompletionMs = 0L;
 
     private static final Pattern DISTANCE_KEY_PATTERN =
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)?", Pattern.CASE_INSENSITIVE);
@@ -419,27 +418,6 @@ public class BottomSheetManager {
                 // Deliberately NOT clearing resultPages: if cached results are showing, keep them rather than
                 // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
                 showCurrentPage();
-            }
-        });
-
-        tripAgentViewModel.calculationCompleted.observe(lifecycleOwner, completion -> {
-            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
-                return;
-            }
-            lastHandledCompletionMs = completion.completedAtMs;
-            if (!completion.exposureUpdated || pendingSegment == null) {
-                return;
-            }
-            LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
-            if (completion.date == null || completion.date.equals(selectedDate)) {
-                refreshing = true;
-                if (tripDetailProgress != null) {
-                    tripDetailProgress.setVisibility(View.VISIBLE);
-                }
-                exposureFeatureInfoViewModel.invalidateTimelineResults(
-                        pendingSegment.getStartTime(), pendingSegment.getEndTime());
-                exposureFeatureInfoViewModel.getTimelineResults(
-                        pendingSegment.getStartTime(), pendingSegment.getEndTime());
             }
         });
 

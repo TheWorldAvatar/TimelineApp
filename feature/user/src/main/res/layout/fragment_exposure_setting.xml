@@ -44,15 +44,6 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <TextView
-                    android:id="@+id/tv_pending_calc_banner"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
-                    android:textColor="?attr/colorPrimary"
-                    android:visibility="gone" />
-
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -68,67 +59,47 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:id="@+id/inputDatasetLayout"
-                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Calculations"
+                            android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <LinearLayout
+                            android:id="@+id/calculation_container"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="Dataset">
-
-                            <AutoCompleteTextView
-                                android:id="@+id/inputDataset"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:inputType="none"
-                                android:textColor="?attr/colorOnSurface" />
-                        </com.google.android.material.textfield.TextInputLayout>
-
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:id="@+id/inputCalcTypeLayout"
-                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:hint="Calculation Type">
-
-                            <AutoCompleteTextView
-                                android:id="@+id/inputCalcType"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:inputType="none"
-                                android:textColor="?attr/colorOnSurface" />
-                        </com.google.android.material.textfield.TextInputLayout>
-
-                        <com.google.android.material.textfield.TextInputLayout
-                            android:id="@+id/inputDistanceLayout"
-                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
-                            android:hint="Distance (m)">
-
-                            <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/input_distance"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFeatureSettings="tnum"
-                                android:inputType="numberDecimal"
-                                android:textColor="?attr/colorOnSurface" />
-                        </com.google.android.material.textfield.TextInputLayout>
+                            android:orientation="vertical" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_save"
+                            android:id="@+id/btn_calculation_date"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="20dp"
+                            android:layout_marginTop="12dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_submit"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
                             android:minHeight="48dp"
-                            android:text="Save"
+                            android:text="Submit"
                             app:cornerRadius="12dp" />
+
+                        <TextView
+                            android:id="@+id/tv_calculation_status"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                            android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Which datasets are drawn on the map (up to 3, each in its own colour). Applies immediately,
-                     independent of the Save button above, which only concerns the calculations. -->
+                     independent of the Submit button above, which only concerns the calculations. -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

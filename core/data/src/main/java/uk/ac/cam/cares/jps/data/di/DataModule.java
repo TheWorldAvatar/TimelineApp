@@ -74,11 +74,11 @@ public class DataModule {
     @Singleton
     public ExposureCalculationAgentRepository provideExposureCalculationAgentRepository(
             ExposureCalculationAgentNetworkSource exposureCalculationAgentNetworkSource,
-            AppPreferenceRepository appPreferenceRepository,
+            ExposureFeatureInfoRepository exposureFeatureInfoRepository,
             LoginRepository loginRepository,
             @ApplicationContext Context context) {
         return new ExposureCalculationAgentRepository(
-                exposureCalculationAgentNetworkSource, appPreferenceRepository, loginRepository, context);
+                exposureCalculationAgentNetworkSource, exposureFeatureInfoRepository, loginRepository, context);
     }
 
     @Provides @Singleton
