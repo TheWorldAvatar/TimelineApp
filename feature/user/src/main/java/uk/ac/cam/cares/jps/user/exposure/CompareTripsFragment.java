@@ -119,6 +119,14 @@ public class CompareTripsFragment extends Fragment {
         }
     }
 
+    private String coverageLabel(ComparableTrip trip) {
+        long minutes = Math.round(viewModel.getCalculatedMs(trip.date) / 60000.0);
+        if (minutes <= 0) return "Calculated hours unavailable";
+        String time = minutes < 60 ? minutes + " min"
+                : (minutes / 60) + " h" + (minutes % 60 == 0 ? "" : " " + (minutes % 60) + " min");
+        return "Exposure calculated for " + time;
+    }
+
     private List<ComparableTrip> readyTrips(List<ComparableTrip> selected) {
         List<ComparableTrip> ready = new ArrayList<>();
         if (selected == null) return ready;
@@ -295,6 +303,14 @@ public class CompareTripsFragment extends Fragment {
             subTv.setMaxLines(1);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             infoCol.addView(subTv);
+
+            if (trip.hasMetrics()) {
+                TextView coverageTv = new TextView(requireContext());
+                coverageTv.setText(coverageLabel(trip));
+                coverageTv.setTextColor(onSurfaceVariant);
+                coverageTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                infoCol.addView(coverageTv);
+            }
 
             row.addView(infoCol);
 
