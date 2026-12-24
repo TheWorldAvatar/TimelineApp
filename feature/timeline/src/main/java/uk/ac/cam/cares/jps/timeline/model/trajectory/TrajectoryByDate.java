@@ -24,12 +24,41 @@ public class TrajectoryByDate {
     private final LocalDate date;
     private final List<Session> sessions;
     private final List<ActivitySummary> activitySummaries;
+    private static final int SHORT_TRIP_METRES = 50;
 
     public TrajectoryByDate(String trajectoryStr, LocalDate date) {
-        this.trajectoryString = trajectoryStr;
+        this.trajectoryString = markShortStillTripsAsDwells(trajectoryStr);
         this.date = date;
-        this.sessions = parseForUniqueSessions(trajectoryStr);
+        this.sessions = parseForUniqueSessions(this.trajectoryString);
         this.activitySummaries = summarizeSessions(this.sessions);
+    }
+
+    /**
+     * A "trip" that covered very little ground and only has still activity is shown as a dwell.
+     * Only the activity is changed; the trip number is kept so exposure results still match.
+     */
+    private static String markShortStillTripsAsDwells(String trajectory) {
+        try {
+            JSONObject geojson = new JSONObject(trajectory);
+            JSONArray features = geojson.getJSONArray("features");
+            for (int i = 0; i < features.length(); i++) {
+                JSONObject props = features.getJSONObject(i).optJSONObject("properties");
+                if (props == null || props.optInt("trip", 0) == 0
+                        || !props.has("distance_traveled")
+                        || props.optInt("distance_traveled", 0) >= SHORT_TRIP_METRES
+                        || extractActivityType(props) != null) {
+                    continue;
+                }
+                JSONObject proportions = parseProportions(getValueIgnoreCase(props, "activity_proportions"));
+                if ("still".equals(getDominantActivityType(proportions, false))) {
+                    props.put("activity_type", "still");
+                }
+            }
+            return geojson.toString();
+        } catch (JSONException e) {
+            // leave it as received; parsing reports the problem
+            return trajectory;
+        }
     }
 
     private List<ActivitySummary> summarizeSessions(List<Session> sessions) {

@@ -150,12 +150,14 @@ public class TrajectoryManager {
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
 
-        // Run the trip agent periodically when visible and NOT recording
+        // Reload the trajectory periodically to pick up trips processed on the server
         new AutoTripRunner(
                 fragment.getViewLifecycleOwner(),
                 tripAgentViewModel,
-                normalBottomSheetViewModel,
-                recordingViewModel
+                recordingViewModel,
+                // same handling as a finished trip agent run: keeps the selection and camera
+                () -> handleTripsCompleted(
+                        new TripAgentViewModel.TripCompletion(null, System.currentTimeMillis()))
         );
 
         // Fetch trajectory & dates as soon as the trip agent finishes creating trips

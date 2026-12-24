@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import uk.ac.cam.cares.jps.login.LoginRepository;
+import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
@@ -67,7 +68,7 @@ public class ExposureFeatureInfoRepository {
     public String getCachedTimelineResults(long lowerbound, long upperbound) {
         String k = key(lowerbound, upperbound);
         String inMemory = cache.get(k);
-        if (inMemory != null) return inMemory;
+        if (inMemory != null) return withConfiguredUnits(inMemory);
 
         // Memory miss (e.g. first tap after a restart): try disk. Stored as "<savedAtMs>\n<json>".
         String stored = prefs.getString(diskKey(k), null);
@@ -76,6 +77,18 @@ public class ExposureFeatureInfoRepository {
         if (nl < 0) return null;
         String json = stored.substring(nl + 1);
         cache.put(k, json);
+        return withConfiguredUnits(json);
+    }
+
+    private static String withConfiguredUnits(String json) {
+        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
+            for (ExposureCalculationPreset.CalculationRequestSpec request : preset.getRequests()) {
+                if (request.getUnit().isEmpty()) continue;
+                json = ExposureUnitFiller.fill(json,
+                        new String[]{preset.getDisplayName(), preset.getTableName()},
+                        request.getRdfTypeShortName(), request.getUnit());
+            }
+        }
         return json;
     }
 
@@ -150,7 +163,8 @@ public class ExposureFeatureInfoRepository {
                 networkSource.getTimelineResults(accessToken, lowerbound, upperbound,
                         result -> {
                             store(k, result);
-                            for (RepositoryCallback<String> cb : drain(k)) cb.onSuccess(result);
+                            String shown = withConfiguredUnits(result);
+                            for (RepositoryCallback<String> cb : drain(k)) cb.onSuccess(shown);
                         },
                         error -> {
                             Throwable t = new Throwable("Failed to get exposure timeline results", error);

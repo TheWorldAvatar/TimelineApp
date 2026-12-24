@@ -69,8 +69,10 @@ public class CompareTripsViewModel extends ViewModel {
             Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DISTANCE_VALUE =
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)\\s*$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern UNIT_BRACKET =
-            Pattern.compile("\\s*\\[(.*?)]\\s*$");
+    private static final Pattern VALUE_WITH_UNIT =
+            Pattern.compile("^([-+]?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)\\s+(.+)$");
+    private static final Pattern PERCENTILE_SUFFIX =
+            Pattern.compile("\\s*\\(percentile:[^)]*\\)\\s*$");
     private static final Pattern FIRST_NUMBER =
             Pattern.compile("[-+]?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:[eE][-+]?\\d+)?");
     private static final Pattern TRAILING_INT =
@@ -1916,15 +1918,19 @@ public class CompareTripsViewModel extends ViewModel {
                 }
                 if (calcType.isEmpty()) calcType = dataset;
 
+                // The agent sends "<number> <unit>", e.g. "0.50 feature-hours"
+                String raw = PERCENTILE_SUFFIX.matcher(leaf.value).replaceAll("").trim();
+                String cleaned = raw;
                 String unit = "";
-                Matcher unitMatcher = UNIT_BRACKET.matcher(leaf.value);
-                if (unitMatcher.find()) {
-                    String rawUnit = unitMatcher.group(1);
-                    if (rawUnit != null && !rawUnit.equals("-")) {
-                        unit = rawUnit.trim();
+                Matcher valueMatcher = VALUE_WITH_UNIT.matcher(raw);
+                if (valueMatcher.matches()) {
+                    cleaned = valueMatcher.group(1);
+                    unit = valueMatcher.group(2);
+                    if (unit.startsWith("[") && unit.endsWith("]")) {
+                        unit = unit.substring(1, unit.length() - 1).trim();
                     }
+                    if (unit.equals("-")) unit = "";
                 }
-                String cleaned = UNIT_BRACKET.matcher(leaf.value).replaceAll("").trim();
                 Double numeric = parseFlexibleNumber(cleaned);
 
                 out.add(new MetricEntry(

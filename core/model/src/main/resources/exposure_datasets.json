@@ -51,7 +51,8 @@
         },
         {
           "type": "TrajectoryAreaWeightedSum",
-          "distance": 100
+          "distance": 100,
+          "unit": "m²·h"
         }
       ]
     },

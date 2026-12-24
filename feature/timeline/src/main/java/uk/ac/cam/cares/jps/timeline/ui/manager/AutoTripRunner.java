@@ -10,57 +10,37 @@ import androidx.lifecycle.LifecycleOwner;
 import java.time.LocalDate;
 
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
-import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
 
 /**
- * Runs the trip agent followed by the exposure calculation every {@link #INTERVAL_MS} while the
- * timeline screen is visible and no sensor recording is in progress.
- * <p>
- * - Only runs while the selected date is today, since older days no longer receive new data.
- * - {@link TripAgentViewModel#runTripAgent} ignores a call while a previous run is still in progress,
- * so slow runs never overlap with each other or with the manual button.
- * - Pauses automatic runs while sensor recording is active and resumes when recording stops,
- * still respecting {@link #INTERVAL_MS} since the last run.
+ * Reloads the trajectory layer every {@link #INTERVAL_MS} while the timeline screen is visible.
+ * Trips are processed by the trip agent's scheduler on the server, so the app only needs to fetch
+ * the results. The trip agent is still requested once after a recording has been uploaded.
  */
 public class AutoTripRunner implements DefaultLifecycleObserver {
 
+    // keep in step with TRIP_SCHEDULER_INTERVAL_SECONDS of the trip agent
     public static final long INTERVAL_MS = 10 * 60 * 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final TripAgentViewModel tripAgentViewModel;
-    private final NormalBottomSheetViewModel bottomSheetViewModel;
+    private final Runnable refresh;
     private final Runnable tick = this::onTick;
-    private long lastRunMs = -INTERVAL_MS; // so the first start runs immediately
+    // the screen loads the layer itself when it opens
+    private long lastRunMs = SystemClock.elapsedRealtime();
     private boolean isStarted = false;
-    private boolean isRecording;
 
     public AutoTripRunner(@NonNull LifecycleOwner owner,
                           @NonNull TripAgentViewModel tripAgentViewModel,
-                          @NonNull NormalBottomSheetViewModel bottomSheetViewModel,
-                          @NonNull RecordingViewModel recordingViewModel) {
-        this.tripAgentViewModel = tripAgentViewModel;
-        this.bottomSheetViewModel = bottomSheetViewModel;
-        this.isRecording = Boolean.TRUE.equals(recordingViewModel.getIsRecording().getValue());
+                          @NonNull RecordingViewModel recordingViewModel,
+                          @NonNull Runnable refresh) {
+        this.refresh = refresh;
         owner.getLifecycle().addObserver(this);
-        recordingViewModel.getIsRecording().observe(owner, recording -> {
-            boolean nowRecording = Boolean.TRUE.equals(recording);
-            if (nowRecording == isRecording) {
-                return;
-            }
-            isRecording = nowRecording;
-            if (isRecording) {
-                handler.removeCallbacks(tick);
-            } else if (isStarted) {
-                scheduleNextTick();
-            }
-        });
         recordingViewModel.getRecordingUploadCompletedAtMs().observe(owner, completedAtMs -> {
             if (completedAtMs == null || completedAtMs <= 0L) {
                 return;
             }
             recordingViewModel.clearRecordingUploadCompleted();
-            if (isRecording) {
+            if (Boolean.TRUE.equals(recordingViewModel.getIsRecording().getValue())) {
                 return;
             }
             lastRunMs = SystemClock.elapsedRealtime();
@@ -91,7 +71,7 @@ public class AutoTripRunner implements DefaultLifecycleObserver {
 
     private void scheduleNextTick() {
         handler.removeCallbacks(tick);
-        if (!isStarted || isRecording) {
+        if (!isStarted) {
             return;
         }
         long wait = Math.max(0, lastRunMs + INTERVAL_MS - SystemClock.elapsedRealtime());
@@ -99,16 +79,11 @@ public class AutoTripRunner implements DefaultLifecycleObserver {
     }
 
     private void onTick() {
-        if (!isStarted || isRecording) {
+        if (!isStarted) {
             return;
         }
-        LocalDate selected = bottomSheetViewModel.selectedDate.getValue();
-        if (LocalDate.now().equals(selected)) {
-            lastRunMs = SystemClock.elapsedRealtime();
-            tripAgentViewModel.runTripAgent(selected);
-        }
-        if (isStarted && !isRecording) {
-            handler.postDelayed(tick, INTERVAL_MS);
-        }
+        lastRunMs = SystemClock.elapsedRealtime();
+        refresh.run();
+        scheduleNextTick();
     }
 }

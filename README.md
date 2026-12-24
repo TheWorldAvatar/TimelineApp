@@ -10,6 +10,7 @@
       - [Network Endpoint](#network-endpoint)
       - [Mapbox](#mapbox)
       - [Sensor logging config](#sensor-logging-config)
+      - [Exposure datasets](#exposure-datasets)
       - [Resource files](#resource-files)
     - [Backend endpoints used by the app](#backend-endpoints-used-by-the-app)
   - [Design document](#design-document)
@@ -31,10 +32,10 @@ This is an Android app for recording sensor data, visualising user trajectories 
 - User login (Keycloak, OpenID Connect)
 - Record sensor data, including location, acceleration, ambient light, noise level etc., with optional auto-start recording
 - Visualise daily trajectories on a map, split into dwells and trips and coloured by type or activity
-- Calculate exposures along a day's trajectory against datasets such as Hawker Centre, Sports Facility, Dengue Clusters (400 m buffer) and NDVI (100 m buffer)
+- Calculate exposures along a day's trajectory: tick the datasets, pick a date and press Submit. The checklist comes from a [config file](#exposure-datasets)
 - Show up to 3 exposure datasets as layers on the map
-- Calculated Exposures: month overview of which days have results, with the option to calculate missing days
-- Compare Trips: compare 2 to 4 days side by side against a baseline
+- Calculated Exposures: month overview of which days have results. Choosing to calculate a day opens the checklist with that date filled in
+- Compare Trips: compare 2 to 4 days side by side against a baseline, showing how much time each day's exposure was calculated over
 - Weekly Exposure Trends: charts of an exposure metric over 1M, 6M or 1Y
 - In-app Help & Guide, FAQ and replayable app tour
 
@@ -106,6 +107,32 @@ See the Mapbox [credential setup guide](https://docs.mapbox.com/android/maps/gui
 The physical sensor pulling frequency is configured in [sensor_config.json](./core/sensor/src/main/assets/sensor_config.json). The available values can be found from [Android sensor overview](https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview#sensors-monitor).
 
 The frequency of flushing data to the local source and uploading data to the remote server is configured in [sensor_settings_config.json](./core/sensor/src/main/assets/sensor_settings_config.json).
+
+#### Exposure datasets
+The calculation checklist is defined in [exposure_datasets.json](./core/model/src/main/resources/exposure_datasets.json). Add an entry to `datasets` and rebuild the app:
+
+```json
+{
+  "id": "parks",
+  "name": "Parks",
+  "layer": "cambridge_parks",
+  "iri": "https://theworldavatar.io/kg/<dataset-uuid>",
+  "calculations": [ { "type": "TrajectoryArea", "distance": "400" } ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique. Saved ticks are stored by `id`, so do not change it once released |
+| `name` | Label shown in the app |
+| `layer` | Optional GeoServer layer name, without `twa:`. Defaults to `name` in lowercase with spaces replaced by underscores |
+| `iri` | Dataset IRI in the knowledge graph |
+| `raster` | Optional, `true` for raster data |
+| `calculations` | One or more calculations to run. `type` is the calculation type, such as `TrajectoryCount` or `TrajectoryArea`, and `distance` is the buffer in metres |
+
+A malformed file or a duplicate `id` stops the app when the list is loaded.
+
+Raster layers are currently only requested within a fixed Singapore bounding box (`MIN_LON` to `MAX_LAT` in `DatasetLayerManager`), so rasters elsewhere are not shown.
 
 #### Resource files
 Due to GitHub repo size limitation and version control principle, some of the binary resource files may not be uploaded to GitHub. If the build reports missing drawables, find them from [dropbox](https://www.dropbox.com/scl/fo/930lk4k3lvkav6hqts4y8/ADA97XfhCI-xaa7NUQOk4s4?rlkey=lsqhp3bbzl98r3pee8f0fd1ry&st=7cxbcfin&dl=0) and place the files to your project.
@@ -371,7 +398,11 @@ The above diagram illustrates the interactions between the app and remote servic
 Please refer to the [sensor module](core/sensor/README.md) for more details. 
 
 ### Trips and exposure calculation
-Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. Which calculations run, and which datasets are drawn on the map, is chosen in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). Each calculation is a dataset plus a buffer distance, the radius around the path that counts as "near".
+Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. 
+
+Exposure is calculated only when the user presses Submit in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). The app first processes that day's trajectory into trips, then runs the ticked calculations one at a time. Closing the app may stop the remaining ones. Trip processing also runs on its own every 10 minutes, without calculating exposure.
+
+Each calculation is a dataset, a calculation type and a buffer distance, the radius around the path that counts as "near". The datasets drawn on the map (up to 3) are chosen on the same page, independently of the checklist.
 
 ## Third-party components and licensing
 The repository is released under the licence in [LICENSE.txt](LICENSE.txt).

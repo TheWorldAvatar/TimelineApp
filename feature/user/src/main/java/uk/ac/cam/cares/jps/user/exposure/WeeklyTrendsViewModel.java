@@ -70,7 +70,10 @@ public class WeeklyTrendsViewModel extends ViewModel {
 
     private static final Pattern STRICT_DISTANCE_KEY =
             Pattern.compile("^\\s*\\d+(?:\\.\\d+)?\\s*(?:km|m)\\s*$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern UNIT_BRACKET = Pattern.compile("\\s*\\[(.*?)]\\s*$");
+    private static final Pattern VALUE_WITH_UNIT =
+            Pattern.compile("^([-+]?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?)\\s+(.+)$");
+    private static final Pattern PERCENTILE_SUFFIX =
+            Pattern.compile("\\s*\\(percentile:[^)]*\\)\\s*$");
     private static final Pattern FIRST_NUMBER =
             Pattern.compile("[-+]?\\d+(?:,\\d{3})*(?:\\.\\d+)?(?:[eE][-+]?\\d+)?");
     private static final Pattern TRAILING_INT = Pattern.compile("(\\d+)$");
@@ -1399,12 +1402,19 @@ public class WeeklyTrendsViewModel extends ViewModel {
                 }
                 if (calcType.isEmpty()) calcType = dataset;
 
+                // The agent sends "<number> <unit>", e.g. "0.50 feature-hours"
+                String raw = PERCENTILE_SUFFIX.matcher(leaf.value).replaceAll("").trim();
+                String cleaned = raw;
                 String unit = "";
-                Matcher um = UNIT_BRACKET.matcher(leaf.value);
-                if (um.find() && um.group(1) != null && !"-".equals(um.group(1))) {
-                    unit = um.group(1).trim();
+                Matcher valueMatcher = VALUE_WITH_UNIT.matcher(raw);
+                if (valueMatcher.matches()) {
+                    cleaned = valueMatcher.group(1);
+                    unit = valueMatcher.group(2);
+                    if (unit.startsWith("[") && unit.endsWith("]")) {
+                        unit = unit.substring(1, unit.length() - 1).trim();
+                    }
+                    if (unit.equals("-")) unit = "";
                 }
-                String cleaned = UNIT_BRACKET.matcher(leaf.value).replaceAll("").trim();
                 Double num = parseFlexibleNumber(cleaned);
                 if (num != null) {
                     out.add(new DayMetricValue(dataset, calcType, buffer, num, unit, isAverageCalcType(calcType)));

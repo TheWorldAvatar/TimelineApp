@@ -7,8 +7,10 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.location.Location;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 
 import androidx.core.content.ContextCompat;
 
@@ -51,6 +53,11 @@ public class SensorActivityClassifier implements SensorEventListener {
     private static final double SPEED_BIKE_MAX = 7.0;        // m/s
     private static final double SPEED_VEHICLE = 8.0;         // m/s
 
+    // ---- movement over time ------------------------------------------------------------------
+    private static final long MOVEMENT_WINDOW_MS = 2 * 60 * 1000;
+    private static final float MOVEMENT_MIN_M = 30f;         // net distance within the window
+    private static final float MOVEMENT_MAX_ACCURACY_M = 25f;
+
     // ---- peak counting fallback (when no step detector) --------------------------------------
     private static final double PEAK_THRESHOLD = 0.8;        // m/s^2 above the running mean
     private static final long MIN_PEAK_GAP_MS = 300;
@@ -84,6 +91,17 @@ public class SensorActivityClassifier implements SensorEventListener {
     private volatile boolean stopped = false;
 
     private final Deque<Result> recent = new ArrayDeque<>();
+    private final Deque<TrackPoint> track = new ArrayDeque<>();
+
+    private static class TrackPoint {
+        final long timeMs;
+        final Location location;
+
+        TrackPoint(long timeMs, Location location) {
+            this.timeMs = timeMs;
+            this.location = location;
+        }
+    }
 
     private static class Result {
         final String label;
@@ -130,6 +148,7 @@ public class SensorActivityClassifier implements SensorEventListener {
 
         resetWindow(System.currentTimeMillis());
         recent.clear();
+        track.clear();
 
         // ~50 Hz is needed to see walking cadence (SENSOR_DELAY_NORMAL is ~5 Hz)
         sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME, handler);
@@ -240,6 +259,11 @@ public class SensorActivityClassifier implements SensorEventListener {
         int adjusted = (int) Math.round(result.confidence * (0.8 + 0.2 * coverage));
         result = new Result(result.label, adjusted);
 
+        // low speed and few steps can still be a slow walk
+        if (hasMoved() && ("still".equals(result.label) || "lost_signal".equals(result.label))) {
+            result = new Result("walking", 60);
+        }
+
         LOGGER.info(String.format("ACTIVITY window: sigma=%.3f cadence=%.2f/s speed=%s -> %s (%d)",
                 sigma, cadence, speed == null ? "n/a" : String.format("%.2f", speed),
                 result.label, result.confidence));
@@ -263,9 +287,35 @@ public class SensorActivityClassifier implements SensorEventListener {
         } else {
             label = "vehicle";
         }
+        if (hasMoved() && "still".equals(label)) {
+            label = "walking";
+        }
         LOGGER.info("ACTIVITY (speed-only) speed=" + (speed == null ? "n/a" : String.format("%.2f", speed))
                 + " -> " + label);
         publish(new Result(label, 90), now);
+    }
+
+    /**
+     * Samples the position and reports whether it is now well away from where it was up to
+     * {@link #MOVEMENT_WINDOW_MS} ago. Call once per window so the track stays filled.
+     */
+    private boolean hasMoved() {
+        long now = SystemClock.elapsedRealtime();
+        Location fix = locationHandler != null
+                ? locationHandler.getLatestFix(MAX_SPEED_AGE_MS, MOVEMENT_MAX_ACCURACY_M) : null;
+        if (fix != null) {
+            track.addLast(new TrackPoint(now, fix));
+        }
+        while (!track.isEmpty() && now - track.peekFirst().timeMs > MOVEMENT_WINDOW_MS) {
+            track.removeFirst();
+        }
+        if (track.size() < 2) {
+            return false;
+        }
+        Location first = track.peekFirst().location;
+        Location last = track.peekLast().location;
+        float accuracy = last.hasAccuracy() ? last.getAccuracy() : 0f;
+        return first.distanceTo(last) >= Math.max(MOVEMENT_MIN_M, accuracy);
     }
 
     private Result classify(double sigma, double cadence, Float speed) {

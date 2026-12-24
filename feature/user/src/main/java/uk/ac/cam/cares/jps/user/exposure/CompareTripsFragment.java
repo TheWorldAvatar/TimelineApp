@@ -897,7 +897,7 @@ public class CompareTripsFragment extends Fragment {
             subTv.setText(sub);
             subTv.setTextColor(onSurfaceVariant);
             subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            subTv.setMaxLines(1);
+            subTv.setMaxLines(3);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             labelCol.addView(subTv);
 

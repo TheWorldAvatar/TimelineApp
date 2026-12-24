@@ -142,6 +142,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
 
     // Fewer satellites than this "used in fix" counts as "no satellites".
     private static final int MIN_SATS_USED = 4;
+    private static final float STATIONARY_RADIUS_M = 15f;
 
     // Satellites must stay below MIN_SATS_USED this long (ms) before switching to the slow rate.
     // Stops a brief dip (a bridge, a row of tall buildings) from dropping us to 2 minute points.
@@ -307,6 +308,22 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         return fix.getSpeed();
     }
 
+    /**
+     * Latest incoming fix, including ones the stationary guard did not record, or null if it is
+     * too old or inaccurate. Mock fixes often lack valid time and accuracy, so are not checked.
+     */
+    public Location getLatestFix(long maxAgeMs, float maxAccuracyM) {
+        synchronized (sensorDataLock) {
+            Location fix = latestLocation;
+            if (fix == null || useMockLocation) {
+                return fix;
+            }
+            boolean usable = fix.hasAccuracy() && fix.getAccuracy() <= maxAccuracyM
+                    && fixAgeMs(fix) <= maxAgeMs;
+            return usable ? fix : null;
+        }
+    }
+
     /** Age of a fix in ms, on the monotonic clock (immune to wall-clock changes). */
     private long fixAgeMs(Location l) {
         return (SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1_000_000;
@@ -366,8 +383,11 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
                     && satsUsed >= MIN_SATS_USED
                     && location.hasSpeed()
                     && location.getSpeed() < 0.8f
-                    && lastGoodFix != null) {
-                // Vehicle is effectively stationary: keep the previous good position
+                    && lastGoodFix != null
+                    && location.distanceTo(lastGoodFix)
+                            < Math.max(STATIONARY_RADIUS_M, location.getAccuracy())) {
+                // Slow and still close by: keep the previous good position. A slow walk that has
+                // left this radius is accepted, so it does not freeze into one place.
                 verdict = "REJECTED(STATIONARY)";
             } else {
                 lastGoodFix = location;

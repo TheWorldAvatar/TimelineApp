@@ -27,13 +27,25 @@ public class ExposureCalculationPreset {
         private final String rdfTypeShortName;
         private final String distanceMeters;
 
+        private final String unit;
+
         public CalculationRequestSpec(String rdfTypeShortName, String distanceMeters) {
+            this(rdfTypeShortName, distanceMeters, "");
+        }
+
+        public CalculationRequestSpec(String rdfTypeShortName, String distanceMeters, String unit) {
+            this.unit = unit;
             this.rdfTypeShortName = rdfTypeShortName;
             this.distanceMeters = distanceMeters;
         }
 
         public String getRdfTypeShortName() {
             return rdfTypeShortName;
+        }
+
+        /** Shown when the server sends no unit; empty if not set in the config. */
+        public String getUnit() {
+            return unit;
         }
 
         public String getDistanceMeters() {
@@ -63,7 +75,8 @@ public class ExposureCalculationPreset {
                 for (int j = 0; j < calculations.length(); j++) {
                     JSONObject calculation = calculations.getJSONObject(j);
                     requests.add(new CalculationRequestSpec(
-                            calculation.getString("type"), calculation.getString("distance")));
+                            calculation.getString("type"), calculation.getString("distance"),
+                            calculation.optString("unit", "")));
                 }
                 String id = dataset.getString("id");
                 if (!ids.add(id)) {
