@@ -4,7 +4,7 @@
     {
       "id": "hawker_centre",
       "name": "Hawker Centre",
-      "iri": "https://theworldavatar.io/kg/952db046-2282-4af1-a351-be715b6d8c95",
+      "iri": "https://theworldavatar.io/kg/0dff5c28-2dc2-4a41-9ce5-f5bdc3ebef0b",
       "calculations": [
         {
           "type": "TrajectoryCount",
@@ -15,7 +15,7 @@
     {
       "id": "sports_facility",
       "name": "Sports Facility",
-      "iri": "https://theworldavatar.io/kg/41be7f37-3181-427b-ba02-8101e2f1e636",
+      "iri": "https://theworldavatar.io/kg/bd52eaac-d0f7-4fce-ac93-7d1c2559f33f",
       "calculations": [
         {
           "type": "TrajectoryCount",
@@ -26,7 +26,7 @@
     {
       "id": "dengue_clusters",
       "name": "Dengue Clusters",
-      "iri": "https://theworldavatar.io/kg/e43a556a-5968-464d-864a-c122987a2dc2",
+      "iri": "https://theworldavatar.io/kg/6c11a839-b60f-4502-b83a-854d858bba5e",
       "calculations": [
         {
           "type": "TrajectoryArea",
@@ -39,28 +39,10 @@
       ]
     },
     {
-      "id": "ndvi_raster",
-      "name": "NDVI",
-      "layer": "ndvi_raster",
-      "iri": "https://theworldavatar.io/kg/aaa43af6-e7cc-43c8-9f27-07499b0b47c3",
-      "raster": true,
-      "calculations": [
-        {
-          "type": "TrajectoryRasterArea",
-          "distance": 100
-        },
-        {
-          "type": "TrajectoryAreaWeightedSum",
-          "distance": 100,
-          "unit": "m²·h"
-        }
-      ]
-    },
-    {
       "id": "cambridge_food_retail",
       "name": "Cambridge food retail",
       "layer": "cambridge_food",
-      "iri": "https://theworldavatar.io/kg/9368052d-5f24-4f12-a02f-fb2692fbd911",
+      "iri": "https://theworldavatar.io/kg/483f8e22-8e81-416b-af83-f1c57c1ff82a",
       "calculations": [
         {
           "type": "TrajectoryCount",
