@@ -13,8 +13,8 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 /**
  * Waits for a background agent job to leave the "queued"/"running" state.
  * <p>
- * The trip-agent and exposure-calculation-agent both return HTTP 202 as soon as a job is queued,
- * so a 202 only means "accepted", not "done". Their /jobs/active endpoint lists only queued and
+ * The exposure-calculation-agent returns HTTP 202 as soon as a job is queued,
+ * so a 202 only means "accepted", not "done". Its /jobs/active endpoint lists only queued and
  * running jobs, so a job that is no longer listed has finished (it cannot be distinguished from a
  * failed job through that endpoint).
  */

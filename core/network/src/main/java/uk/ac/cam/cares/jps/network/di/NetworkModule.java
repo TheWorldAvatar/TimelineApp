@@ -16,7 +16,6 @@ import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
 import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
-import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
 
 @Module
 @InstallIn(SingletonComponent.class)
@@ -37,12 +36,6 @@ public class NetworkModule {
     @Singleton
     public DatasetLayerNetworkSource provideDatasetLayerNetworkSource(RequestQueue requestQueue, @ApplicationContext Context context) {
         return new DatasetLayerNetworkSource(requestQueue, context);
-    }
-
-    @Provides
-    @Singleton
-    public TripAgentNetworkSource provideTripAgentNetworkSource(RequestQueue requestQueue, @ApplicationContext Context context) {
-        return new TripAgentNetworkSource(requestQueue, context);
     }
 
     @Provides

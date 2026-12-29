@@ -71,7 +71,7 @@ import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
-import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ScheduledExposureViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 
@@ -100,8 +100,7 @@ public class TrajectoryManager {
     private final MapView mapView;                   // needed by setTrajectoryVisible() outside the constructor
     private boolean trajectoryVisible = true;
     private boolean clickListenerRegistered = false;
-    private final TripAgentViewModel tripAgentViewModel;
-    private long lastHandledTripsCompletionMs = 0L;
+    private final ScheduledExposureViewModel scheduledExposureViewModel;
     private LocalDate pendingAutoRefreshDate = null;
     private TrajectorySegment pendingReselectSegment = null;
     private boolean hadEmptyTrajectoryBeforeRefresh = false;
@@ -132,7 +131,7 @@ public class TrajectoryManager {
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
-        tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
+        scheduledExposureViewModel = new ViewModelProvider(fragment).get(ScheduledExposureViewModel.class);
         RecordingViewModel recordingViewModel = new ViewModelProvider(fragment).get(RecordingViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
         this.mapView = mapView;
@@ -150,29 +149,18 @@ public class TrajectoryManager {
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
 
-        // Reload the trajectory periodically to pick up trips processed on the server
-        new AutoTripRunner(
+        // Periodically reload the trajectory and calculate exposure. Trips are processed on the server.
+        new AutoRefreshRunner(
                 fragment.getViewLifecycleOwner(),
-                tripAgentViewModel,
+                scheduledExposureViewModel,
+                normalBottomSheetViewModel,
                 recordingViewModel,
-                // same handling as a finished trip agent run: keeps the selection and camera
-                () -> handleTripsCompleted(
-                        new TripAgentViewModel.TripCompletion(null, System.currentTimeMillis()))
+                this::refreshTrajectory
         );
 
-        // Fetch trajectory & dates as soon as the trip agent finishes creating trips
-        tripAgentViewModel.tripsCompleted.observe(fragment.getViewLifecycleOwner(), completion -> {
-            if (completion == null || completion.completedAtMs <= lastHandledTripsCompletionMs) {
-                return;
-            }
-            lastHandledTripsCompletionMs = completion.completedAtMs;
-            handleTripsCompleted(completion);
-        });
-
-        // failures were never surfaced anywhere; show them so a failing agent call is visible
-        tripAgentViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
+        scheduledExposureViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
             if (error != null) {
-                Toast.makeText(mapView.getContext(), "Trip processing failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                Toast.makeText(mapView.getContext(), "Calculation failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
 
@@ -244,23 +232,21 @@ public class TrajectoryManager {
         });
     }
 
-    private void handleTripsCompleted(TripAgentViewModel.TripCompletion completion) {
+    /** Reloads the selected day, keeping the current selection and camera. */
+    private void refreshTrajectory() {
         LocalDate selectedDate = normalBottomSheetViewModel.selectedDate.getValue();
-        LocalDate targetDate = completion.date != null ? completion.date : selectedDate;
-        if (targetDate == null) {
+        if (selectedDate == null) {
             return;
         }
 
         normalBottomSheetViewModel.getDatesWithTrajectory(ZoneId.systemDefault().getId());
 
-        if (targetDate.equals(selectedDate)) {
-            pendingAutoRefreshDate = targetDate;
-            pendingReselectSegment = trajectoryViewModel.clickedSegment.getValue();
-            hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
-                    || currentTrajectory.getTrajectoryStr() == null
-                    || currentTrajectory.getTrajectoryStr().isEmpty();
-            trajectoryViewModel.getTrajectory(targetDate);
-        }
+        pendingAutoRefreshDate = selectedDate;
+        pendingReselectSegment = trajectoryViewModel.clickedSegment.getValue();
+        hadEmptyTrajectoryBeforeRefresh = currentTrajectory == null
+                || currentTrajectory.getTrajectoryStr() == null
+                || currentTrajectory.getTrajectoryStr().isEmpty();
+        trajectoryViewModel.getTrajectory(selectedDate);
     }
 
     private void setupLegendToggle() {

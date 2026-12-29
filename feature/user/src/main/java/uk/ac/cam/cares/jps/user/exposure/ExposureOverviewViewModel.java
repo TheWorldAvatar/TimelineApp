@@ -43,7 +43,6 @@ import uk.ac.cam.cares.jps.data.DatesWithTrajectoryRepository;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
 import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
 import uk.ac.cam.cares.jps.data.TrajectoryRepository;
-import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.model.YearMonthCompositeKey;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
@@ -100,7 +99,6 @@ public class ExposureOverviewViewModel extends ViewModel {
     private final DatesWithTrajectoryRepository datesRepository;
     private final TrajectoryRepository trajectoryRepository;
     private final ExposureFeatureInfoRepository exposureInfoRepository;
-    private final TripAgentRepository tripAgentRepository;
     private final ExposureCalculationAgentRepository exposureCalcRepository;
     private final SharedPreferences cachePrefs;
     private final SharedPreferences compareCachePrefs;
@@ -139,13 +137,11 @@ public class ExposureOverviewViewModel extends ViewModel {
             DatesWithTrajectoryRepository datesRepository,
             TrajectoryRepository trajectoryRepository,
             ExposureFeatureInfoRepository exposureInfoRepository,
-            TripAgentRepository tripAgentRepository,
             ExposureCalculationAgentRepository exposureCalcRepository,
             @ApplicationContext Context context) {
         this.datesRepository = datesRepository;
         this.trajectoryRepository = trajectoryRepository;
         this.exposureInfoRepository = exposureInfoRepository;
-        this.tripAgentRepository = tripAgentRepository;
         this.exposureCalcRepository = exposureCalcRepository;
         this.host = context.getString(uk.ac.cam.cares.jps.utils.R.string.host_with_port);
         this.cachePrefs = context.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE);

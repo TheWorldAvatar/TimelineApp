@@ -157,8 +157,6 @@ Paths are relative to `host_with_port` and are defined in `network_config.xml`.
 | Dates that have data | `trajectoryqueryagent/getDatesWithData` |
 | Trajectory GeoJSON (WFS) | `geoserver-jwt-proxy/geoserver/twa/wfs` |
 | Raster layers such as NDVI (WMS) | `geoserver-jwt-proxy/geoserver/twa/wms` |
-| Process trajectory into trips | `trip-agent/process_trajectory_for_timeline`, `trip-agent/process_trajectory` |
-| Active trip jobs | `trip-agent/jobs/active` |
 | Trigger exposure calculation | `exposure-calculation-agent/calculate_exposure_for_timeline` |
 | Active exposure jobs | `exposure-calculation-agent/jobs/active` |
 | Exposure feature info and datasets | `exposure-feature-info-agent/sql/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
@@ -203,7 +201,6 @@ flowchart LR
   Geoserver-jwt-proxy -->|"Get GeoJson layer for visualisation<br>with verified login info"| Geoserver
   TimelineApp -->|Get trajectory geojson for visualisation| Geoserver-jwt-proxy
 
-  TimelineApp -->|process trajectory into trips| TripAgent
   TimelineApp -->|trigger exposure calculation| ExposureCalcAgent
   TimelineApp -->|get exposure feature info and datasets| ExposureInfoAgent
 
@@ -400,7 +397,9 @@ Please refer to the [sensor module](core/sensor/README.md) for more details.
 ### Trips and exposure calculation
 Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. 
 
-Exposure is calculated only when the user presses Submit in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). The app first processes that day's trajectory into trips, then runs the ticked calculations one at a time. Closing the app may stop the remaining ones. Trip processing also runs on its own every 10 minutes, without calculating exposure.
+Exposure is calculated when the user presses Submit in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). The app runs the ticked calculations one at a time. Closing the app may stop the remaining ones. While the timeline screen is open with today selected and no recording in progress, the ticked calculations also run every 10 minutes.
+
+The app does not request trip processing. The trip agent's own scheduler does it, so the stack must set `TIMELINE_TRIP_SCHEDULER_ENABLED=true`.
 
 Each calculation is a dataset, a calculation type and a buffer distance, the radius around the path that counts as "near". The datasets drawn on the map (up to 3) are chosen on the same page, independently of the checklist.
 

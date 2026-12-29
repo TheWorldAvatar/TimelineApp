@@ -70,7 +70,7 @@ import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
-import uk.ac.cam.cares.jps.timeline.viewmodel.TripAgentViewModel;
+import uk.ac.cam.cares.jps.timeline.viewmodel.ScheduledExposureViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.UserPhoneViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
@@ -85,7 +85,7 @@ public class BottomSheetManager {
     private final NormalBottomSheetViewModel normalBottomSheetViewModel;
     private final ExposureFeatureInfoViewModel exposureFeatureInfoViewModel;
     private final ExposureBufferViewModel exposureBufferViewModel;
-    private final TripAgentViewModel tripAgentViewModel;
+    private final ScheduledExposureViewModel scheduledExposureViewModel;
     private final AppPreferenceViewModel appPreferenceViewModel;
 
     private final Logger LOGGER = Logger.getLogger(BottomSheetManager.class);
@@ -141,6 +141,7 @@ public class BottomSheetManager {
     private boolean syncingHorizontalScroll = false;
     private boolean tripDetailCollapsed = false;
     private Double activeBufferMeters = null;
+    private long lastHandledCompletionMs = 0L;
 
     private static final Pattern DISTANCE_KEY_PATTERN =
             Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(km|m)?", Pattern.CASE_INSENSITIVE);
@@ -177,7 +178,7 @@ public class BottomSheetManager {
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
         exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
-        tripAgentViewModel = new ViewModelProvider(fragment).get(TripAgentViewModel.class);
+        scheduledExposureViewModel = new ViewModelProvider(fragment).get(ScheduledExposureViewModel.class);
         appPreferenceViewModel = new ViewModelProvider(fragment.requireActivity()).get(AppPreferenceViewModel.class);
 
         if (appPreferenceViewModel.getAvailableDatasets().getValue() == null) {
@@ -419,6 +420,25 @@ public class BottomSheetManager {
                 // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
                 showCurrentPage();
             }
+        });
+
+        scheduledExposureViewModel.completed.observe(lifecycleOwner, completion -> {
+            if (completion == null || completion.completedAtMs <= lastHandledCompletionMs) {
+                return;
+            }
+            lastHandledCompletionMs = completion.completedAtMs;
+            if (pendingSegment == null
+                    || !completion.date.equals(normalBottomSheetViewModel.selectedDate.getValue())) {
+                return;
+            }
+            refreshing = true;
+            if (tripDetailProgress != null) {
+                tripDetailProgress.setVisibility(View.VISIBLE);
+            }
+            exposureFeatureInfoViewModel.invalidateTimelineResults(
+                    pendingSegment.getStartTime(), pendingSegment.getEndTime());
+            exposureFeatureInfoViewModel.getTimelineResults(
+                    pendingSegment.getStartTime(), pendingSegment.getEndTime());
         });
 
         exposureBufferViewModel.inspectionState.observe(lifecycleOwner, state -> updateBufferStatusBanner());

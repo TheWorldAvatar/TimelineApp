@@ -12,7 +12,6 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
-import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
@@ -20,15 +19,12 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 @HiltViewModel
 public class ExposureSubmitViewModel extends ViewModel {
 
-    private final TripAgentRepository tripAgentRepository;
     private final ExposureCalculationAgentRepository calculationRepository;
     private final MutableLiveData<Boolean> running = new MutableLiveData<>(false);
     private final MutableLiveData<String> status = new MutableLiveData<>("");
 
     @Inject
-    public ExposureSubmitViewModel(TripAgentRepository tripAgentRepository,
-                                   ExposureCalculationAgentRepository calculationRepository) {
-        this.tripAgentRepository = tripAgentRepository;
+    public ExposureSubmitViewModel(ExposureCalculationAgentRepository calculationRepository) {
         this.calculationRepository = calculationRepository;
     }
 
@@ -49,26 +45,15 @@ public class ExposureSubmitViewModel extends ViewModel {
         long lowerbound = date.atStartOfDay(zone).toInstant().toEpochMilli();
         long upperbound = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
 
-        // trips are processed first, as the calculation needs them
-        tripAgentRepository.runTripAgent(lowerbound, upperbound, new RepositoryCallback<>() {
+        calculationRepository.triggerCalculation(presets, lowerbound, upperbound, new RepositoryCallback<>() {
             @Override
-            public void onSuccess(String tripResult) {
-                calculationRepository.triggerCalculation(presets, lowerbound, upperbound, new RepositoryCallback<>() {
-                    @Override
-                    public void onSuccess(String result) {
-                        finish("Calculation finished for " + date);
-                    }
-
-                    @Override
-                    public void onFailure(Throwable error) {
-                        finish(error.getMessage());
-                    }
-                });
+            public void onSuccess(String result) {
+                finish("Calculation finished for " + date);
             }
 
             @Override
             public void onFailure(Throwable error) {
-                finish("Trip detection failed for " + date);
+                finish(error.getMessage());
             }
         });
     }

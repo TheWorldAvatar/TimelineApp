@@ -16,14 +16,12 @@ import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
 import uk.ac.cam.cares.jps.data.ExposureDatasetRepository;
 import uk.ac.cam.cares.jps.data.ExposureFeatureInfoRepository;
 import uk.ac.cam.cares.jps.data.TrajectoryRepository;
-import uk.ac.cam.cares.jps.data.TripAgentRepository;
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.network.DatasetLayerNetworkSource;
 import uk.ac.cam.cares.jps.network.DatesWithTrajectoryNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureCalculationAgentNetworkSource;
 import uk.ac.cam.cares.jps.network.ExposureFeatureInfoNetworkSource;
 import uk.ac.cam.cares.jps.network.TrajectoryNetworkSource;
-import uk.ac.cam.cares.jps.network.TripAgentNetworkSource;
 
 
 /**
@@ -60,14 +58,6 @@ public class DataModule {
     public DatasetLayerRepository provideDatasetLayerRepository(DatasetLayerNetworkSource datasetLayerNetworkSource,
                                                                 LoginRepository loginRepository) {
         return new DatasetLayerRepository(datasetLayerNetworkSource, loginRepository);
-    }
-
-    @Provides
-    @Singleton
-    public TripAgentRepository provideTripAgentRepository(TripAgentNetworkSource tripAgentNetworkSource,
-                                                          LoginRepository loginRepository,
-                                                          @ApplicationContext Context context) {
-        return new TripAgentRepository(tripAgentNetworkSource, loginRepository, context);
     }
 
     @Provides

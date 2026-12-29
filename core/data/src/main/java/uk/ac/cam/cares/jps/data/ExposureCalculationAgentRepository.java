@@ -92,7 +92,7 @@ public class ExposureCalculationAgentRepository {
                           Long lowerbound, Long upperbound,
                           RepositoryCallback<String> callback) {
         JobPoller.awaitCompletion(queuedResponse,
-                // A fresh token for EVERY poll (see TripAgentRepository): the token captured when the job was
+                // A fresh token for EVERY poll: the token captured when the job was
                 // queued can expire while a long calculation is still running, turning every later poll into a
                 // 401 and ending the wait early. getAccessToken only refreshes when the token is near expiry.
                 fetchCallback -> loginRepository.getAccessToken(new RepositoryCallback<>() {
