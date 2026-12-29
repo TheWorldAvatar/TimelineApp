@@ -39,6 +39,24 @@
       ]
     },
     {
+      "id": "ndvi_raster",
+      "name": "NDVI",
+      "layer": "ndvi_raster",
+      "iri": "https://theworldavatar.io/kg/1cd9f118-ee87-4af3-93c3-a3fc804006b1",
+      "raster": true,
+      "calculations": [
+        {
+          "type": "TrajectoryRasterArea",
+          "distance": 100
+        },
+        {
+          "type": "TrajectoryAreaWeightedSum",
+          "distance": 100,
+          "unit": "m²·h"
+        }
+      ]
+    },
+    {
       "id": "cambridge_food_retail",
       "name": "Cambridge food retail",
       "layer": "cambridge_food",
