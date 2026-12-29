@@ -79,4 +79,25 @@ public class TrajectoryNetworkSource {
         request.setRetryPolicy(new DefaultRetryPolicy(60000, 1, DefaultRetryPolicy.DEFAULT_BACKOFF_MULT));
         requestQueue.add(request);
     }
+
+    private static final String DELETE_HISTORY_PATH = "sensorloggermobileappagent/timeline/trajectories";
+
+    /** Deletes the signed-in user's trajectory history across all registered phones. */
+    public void deleteHistory(String accessToken,
+                              Response.Listener<String> onSuccess, Response.ErrorListener onFailure) {
+        String uri = HttpUrl.get(context.getString(uk.ac.cam.cares.jps.utils.R.string.host_with_port)).newBuilder()
+                .addPathSegments(DELETE_HISTORY_PATH)
+                .build().toString();
+        StringRequest request = new StringRequest(Request.Method.DELETE, uri, onSuccess, onFailure) {
+            @Override
+            public Map<String, String> getHeaders() {
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Authorization", "Bearer " + accessToken);
+                return headers;
+            }
+        };
+        request.setShouldCache(false);
+        request.setRetryPolicy(new DefaultRetryPolicy(60000, 0, DefaultRetryPolicy.DEFAULT_BACKOFF_MULT));
+        requestQueue.add(request);
+    }
 }

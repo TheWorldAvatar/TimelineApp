@@ -4,6 +4,10 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.LruCache;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +39,7 @@ public class ExposureFeatureInfoRepository {
      */
     private final LruCache<String, String> cache = new LruCache<>(100);
     private final SharedPreferences prefs;
+    private final TrajectoryRepository trajectoryRepository;
     /** Tags every disk entry with the server it came from, so switching stacks never shows old results. */
     private final String host;
     private boolean pruned = false;
@@ -47,8 +52,10 @@ public class ExposureFeatureInfoRepository {
     private final Map<String, List<RepositoryCallback<String>>> inFlight = new HashMap<>();
 
     public ExposureFeatureInfoRepository(ExposureFeatureInfoNetworkSource networkSource, LoginRepository loginRepository,
+                                         TrajectoryRepository trajectoryRepository,
                                          Context context) {
         this.networkSource = networkSource;
+        this.trajectoryRepository = trajectoryRepository;
         this.loginRepository = loginRepository;
         Context appContext = context.getApplicationContext();
         this.prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -161,14 +168,14 @@ public class ExposureFeatureInfoRepository {
             @Override
             public void onSuccess(String accessToken) {
                 networkSource.getTimelineResults(accessToken, lowerbound, upperbound,
-                        result -> {
-                            store(k, result);
-                            String shown = withConfiguredUnits(result);
-                            for (RepositoryCallback<String> cb : drain(k)) cb.onSuccess(shown);
-                        },
+                        result -> deliver(k, result),
                         error -> {
-                            Throwable t = new Throwable("Failed to get exposure timeline results", error);
-                            for (RepositoryCallback<String> cb : drain(k)) cb.onFailure(t);
+                            // The agent answers 400 if the range covers more than one processing window
+                            if (error.getMessage() != null && error.getMessage().startsWith("HTTP 400")) {
+                                fetchBySegment(k, lowerbound, upperbound, error);
+                            } else {
+                                fail(k, error);
+                            }
                         });
             }
 
@@ -177,6 +184,90 @@ public class ExposureFeatureInfoRepository {
                 for (RepositoryCallback<String> cb : drain(k)) cb.onFailure(error);
             }
         });
+    }
+
+    private void deliver(String k, String result) {
+        store(k, result);
+        String shown = withConfiguredUnits(result);
+        for (RepositoryCallback<String> cb : drain(k)) cb.onSuccess(shown);
+    }
+
+    private void fail(String k, Throwable error) {
+        Throwable t = new Throwable("Failed to get exposure timeline results", error);
+        for (RepositoryCallback<String> cb : drain(k)) cb.onFailure(t);
+    }
+
+    /**
+     * A single trajectory line never crosses a processing window, so ask for each line in the range
+     * separately and join the replies.
+     */
+    private void fetchBySegment(String k, long lowerbound, long upperbound, Throwable original) {
+        trajectoryRepository.getTrajectory(lowerbound, upperbound, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String geoJson) {
+                List<long[]> ranges = segmentRanges(geoJson);
+                // nothing to split into: the 400 had another cause
+                if (ranges.isEmpty() || (ranges.size() == 1
+                        && ranges.get(0)[0] == lowerbound && ranges.get(0)[1] == upperbound)) {
+                    fail(k, original);
+                    return;
+                }
+                fetchRange(k, ranges, 0, new JSONArray());
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                fail(k, original);
+            }
+        });
+    }
+
+    /** One request at a time, to keep the load on the server low. */
+    private void fetchRange(String k, List<long[]> ranges, int index, JSONArray merged) {
+        if (index >= ranges.size()) {
+            deliver(k, merged.toString());
+            return;
+        }
+        loginRepository.getAccessToken(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String accessToken) {
+                networkSource.getTimelineResults(accessToken, ranges.get(index)[0], ranges.get(index)[1],
+                        result -> {
+                            try {
+                                JSONArray groups = new JSONArray(result);
+                                for (int i = 0; i < groups.length(); i++) merged.put(groups.get(i));
+                            } catch (JSONException e) {
+                                fail(k, e);
+                                return;
+                            }
+                            fetchRange(k, ranges, index + 1, merged);
+                        },
+                        error -> fail(k, error));
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                fail(k, error);
+            }
+        });
+    }
+
+    private static List<long[]> segmentRanges(String geoJson) {
+        Map<String, long[]> ranges = new LinkedHashMap<>();
+        try {
+            JSONArray features = new JSONObject(geoJson).getJSONArray("features");
+            for (int i = 0; i < features.length(); i++) {
+                JSONObject props = features.getJSONObject(i).getJSONObject("properties");
+                long start = props.optLong("start_time", 0L);
+                long end = props.optLong("end_time", 0L);
+                if (start > 0 && end > start) {
+                    ranges.put(start + "-" + end, new long[]{start, end});
+                }
+            }
+        } catch (JSONException e) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(ranges.values());
     }
 
     private List<RepositoryCallback<String>> drain(String k) {

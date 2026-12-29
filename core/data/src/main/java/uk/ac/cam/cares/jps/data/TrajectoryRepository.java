@@ -1,5 +1,7 @@
 package uk.ac.cam.cares.jps.data;
 
+import java.io.File;
+
 import android.content.Context;
 
 import uk.ac.cam.cares.jps.login.LoginRepository;
@@ -64,5 +66,37 @@ public class TrajectoryRepository {
                 );
             }
         });
+    }
+
+    /** Deletes the history on the server, then every cached copy of it on the phone. */
+    public void deleteHistory(RepositoryCallback<Void> callback) {
+        loginRepository.getAccessToken(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String accessToken) {
+                trajectoryNetworkSource.deleteHistory(accessToken, response -> {
+                    clearCaches();
+                    callback.onSuccess(null);
+                }, callback::onFailure);
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                callback.onFailure(error);
+            }
+        });
+    }
+
+    private void clearCaches() {
+        for (String name : new String[]{"exposure_segment_cache", "exposure_overview_cache",
+                "compare_trips_cache", "compare_trips_traj_cache", "weekly_trends_ui_state"}) {
+            // commit(): must be on disk before the app restarts
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit();
+        }
+        File[] httpCache = new File(context.getCacheDir(), "volley").listFiles();
+        if (httpCache != null) {
+            for (File file : httpCache) {
+                file.delete();
+            }
+        }
     }
 }

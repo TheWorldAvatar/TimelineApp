@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import uk.ac.cam.cares.jps.login.LoginRepository;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
@@ -83,6 +84,70 @@ public class ExposureCalculationAgentRepository {
             @Override
             public void onFailure(Throwable error) {
                 next.onFailure(error);
+            }
+        });
+    }
+
+    /**
+     * Registers an automatic calculation for every request of the given datasets, one at a time.
+     * Registering the same settings again is harmless.
+     */
+    public void registerSchedules(List<ExposureCalculationPreset> presets, RepositoryCallback<Void> callback) {
+        List<Pair<ExposureCalculationPreset, ExposureCalculationPreset.CalculationRequestSpec>> tasks =
+                new ArrayList<>();
+        for (ExposureCalculationPreset preset : presets) {
+            for (ExposureCalculationPreset.CalculationRequestSpec spec : preset.getRequests()) {
+                tasks.add(new Pair<>(preset, spec));
+            }
+        }
+        registerNext(tasks, 0, callback);
+    }
+
+    private void registerNext(List<Pair<ExposureCalculationPreset, ExposureCalculationPreset.CalculationRequestSpec>> tasks,
+                              int index, RepositoryCallback<Void> callback) {
+        if (index >= tasks.size()) {
+            callback.onSuccess(null);
+            return;
+        }
+        ExposureCalculationPreset preset = tasks.get(index).first;
+        ExposureCalculationPreset.CalculationRequestSpec spec = tasks.get(index).second;
+        withToken(callback, token -> networkSource.registerSchedule(token,
+                DEFAULT_RDF_PREFIX + spec.getRdfTypeShortName(),
+                Double.parseDouble(spec.getDistanceMeters()),
+                preset.getDatasetIri(),
+                response -> registerNext(tasks, index + 1, callback),
+                callback::onFailure));
+    }
+
+    /** @param callback receives the agent's JSON array of schedules */
+    public void getSchedules(RepositoryCallback<String> callback) {
+        withToken(callback, token -> networkSource.getSchedules(token, callback::onSuccess, callback::onFailure));
+    }
+
+    /** Removes a schedule. The agent also deletes the matching results, so cached copies are dropped. */
+    public void deleteSchedule(String id, RepositoryCallback<String> callback) {
+        withToken(callback, token -> networkSource.deleteSchedule(token, id, response -> {
+            featureInfoRepository.clearAll();
+            for (String name : new String[]{"exposure_overview_cache", "compare_trips_cache"}) {
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit()
+                        .clear()
+                        .putLong("__last_calc_ms", System.currentTimeMillis())
+                        .apply();
+            }
+            callback.onSuccess(response);
+        }, callback::onFailure));
+    }
+
+    private <T> void withToken(RepositoryCallback<T> callback, Consumer<String> action) {
+        loginRepository.getAccessToken(new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String accessToken) {
+                action.accept(accessToken);
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                callback.onFailure(error);
             }
         });
     }

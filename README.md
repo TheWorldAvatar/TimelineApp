@@ -159,6 +159,8 @@ Paths are relative to `host_with_port` and are defined in `network_config.xml`.
 | Raster layers such as NDVI (WMS) | `geoserver-jwt-proxy/geoserver/twa/wms` |
 | Trigger exposure calculation | `exposure-calculation-agent/calculate_exposure_for_timeline` |
 | Active exposure jobs | `exposure-calculation-agent/jobs/active` |
+| Register, list and delete exposure schedules | `exposure-calculation-agent/timeline/schedules` |
+| Delete trajectory history | `sensorloggermobileappagent/timeline/trajectories` |
 | Exposure feature info and datasets | `exposure-feature-info-agent/sql/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
 
 ## Design document
@@ -398,6 +400,8 @@ Please refer to the [sensor module](core/sensor/README.md) for more details.
 Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. 
 
 Exposure is calculated when the user presses Submit in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). The app runs the ticked calculations one at a time. Closing the app may stop the remaining ones. While the timeline screen is open with today selected and no recording in progress, the ticked calculations also run every 10 minutes.
+
+Submit also registers a schedule on the server for each ticked calculation. Schedules are listed, and can be removed, in Timeline Settings. Removing one deletes its results. The stack must set `TIMELINE_EXPOSURE_SCHEDULER_ENABLED=true`.
 
 The app does not request trip processing. The trip agent's own scheduler does it, so the stack must set `TIMELINE_TRIP_SCHEDULER_ENABLED=true`.
 

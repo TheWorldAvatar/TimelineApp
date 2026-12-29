@@ -45,15 +45,32 @@ public class ExposureSubmitViewModel extends ViewModel {
         long lowerbound = date.atStartOfDay(zone).toInstant().toEpochMilli();
         long upperbound = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
 
-        calculationRepository.triggerCalculation(presets, lowerbound, upperbound, new RepositoryCallback<>() {
+        // Register first, so automatic updates exist even if today's calculation fails
+        calculationRepository.registerSchedules(presets, new RepositoryCallback<>() {
             @Override
-            public void onSuccess(String result) {
-                finish("Calculation finished for " + date);
+            public void onSuccess(Void unused) {
+                calculate(date, presets, lowerbound, upperbound, "");
             }
 
             @Override
             public void onFailure(Throwable error) {
-                finish(error.getMessage());
+                calculate(date, presets, lowerbound, upperbound,
+                        "\nAutomatic updates could not be set up.");
+            }
+        });
+    }
+
+    private void calculate(LocalDate date, List<ExposureCalculationPreset> presets,
+                           long lowerbound, long upperbound, String note) {
+        calculationRepository.triggerCalculation(presets, lowerbound, upperbound, new RepositoryCallback<>() {
+            @Override
+            public void onSuccess(String result) {
+                finish("Calculation finished for " + date + note);
+            }
+
+            @Override
+            public void onFailure(Throwable error) {
+                finish(error.getMessage() + note);
             }
         });
     }

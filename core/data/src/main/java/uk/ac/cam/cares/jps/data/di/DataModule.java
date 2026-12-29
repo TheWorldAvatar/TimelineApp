@@ -74,8 +74,8 @@ public class DataModule {
     @Provides @Singleton
     public ExposureFeatureInfoRepository provideExposureFeatureInfoRepository(
             ExposureFeatureInfoNetworkSource networkSource, LoginRepository loginRepository,
-            @ApplicationContext Context context) {
-        return new ExposureFeatureInfoRepository(networkSource, loginRepository, context);
+            TrajectoryRepository trajectoryRepository, @ApplicationContext Context context) {
+        return new ExposureFeatureInfoRepository(networkSource, loginRepository, trajectoryRepository, context);
     }
 
     @Provides

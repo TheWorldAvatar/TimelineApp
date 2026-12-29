@@ -110,7 +110,7 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="faq_insights_title">What insights can I gain from using this app?</string>
     <string name="faw_insights_description">You’ll see where you’ve been, how you traveled, how long you stayed, and how often you return to places. It’s a helpful way to reflect on routines, mobility, and travel time.</string>
     <string name="faq_data_deletion_title">How do I delete my data?</string>
-    <string name="faq_data_deletion_description">Deleting data from within the app isn’t available yet. The Auto-delete and Delete All History Data options in Timeline Settings are coming soon.</string>
+    <string name="faq_data_deletion_description">Use Delete Trajectory History in Timeline Settings. It clears your history from all your registered phones. Auto-delete is coming soon.</string>
     <string name="faq_force_stop_app_title">What happens if I force stop the app while recording?</string>
     <string name="faq_force_stop_description">If the app is force stopped, recording may keep running in the background until you stop it manually. Open the app and tap the red button to stop.</string>
     <string name="faq_missing_route_title">Why is the map not showing my full route?</string>
