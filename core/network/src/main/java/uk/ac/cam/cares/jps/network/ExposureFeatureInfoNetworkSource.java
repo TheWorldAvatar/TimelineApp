@@ -101,7 +101,12 @@ public class ExposureFeatureInfoNetworkSource {
                     JSONObject dataset = jsonArray.getJSONObject(i);
                     String name = dataset.getString("name");
                     String iri = dataset.getString("iri");
-                    datasets.add(new ExposureDataset(name, iri));
+                    List<String> types = new ArrayList<>();
+                    JSONArray permitted = dataset.optJSONArray("permitted_calculation_types");
+                    for (int j = 0; permitted != null && j < permitted.length(); j++) {
+                        types.add(permitted.getString(j));
+                    }
+                    datasets.add(new ExposureDataset(name, iri, types));
                 }
                 onSuccess.onResponse(datasets);
             } catch (JSONException e) {

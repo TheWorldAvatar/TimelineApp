@@ -4,18 +4,16 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 
 import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
-import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
+import uk.ac.cam.cares.jps.model.ExposureScheduleRequest;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 
-/** Runs a submitted calculation. Activity scoped, so it carries on if the page is closed. */
+/** Registers automatic calculations. Activity scoped, so it carries on if the page is closed. */
 @HiltViewModel
 public class ExposureSubmitViewModel extends ViewModel {
 
@@ -36,41 +34,21 @@ public class ExposureSubmitViewModel extends ViewModel {
         return status;
     }
 
-    void submit(LocalDate date, List<ExposureCalculationPreset> presets) {
+    void submit(List<ExposureScheduleRequest> requests) {
         if (Boolean.TRUE.equals(running.getValue())) return;
         running.setValue(true);
-        status.setValue("Calculating exposure for " + date + "…");
+        status.setValue("Saving…");
 
-        ZoneId zone = ZoneId.systemDefault();
-        long lowerbound = date.atStartOfDay(zone).toInstant().toEpochMilli();
-        long upperbound = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1;
-
-        // Register first, so automatic updates exist even if today's calculation fails
-        calculationRepository.registerSchedules(presets, new RepositoryCallback<>() {
+        calculationRepository.registerSchedules(requests, new RepositoryCallback<>() {
             @Override
             public void onSuccess(Void unused) {
-                calculate(date, presets, lowerbound, upperbound, "");
+                finish("Automatic calculation is on. Results appear once the server has calculated them.");
             }
 
             @Override
             public void onFailure(Throwable error) {
-                calculate(date, presets, lowerbound, upperbound,
-                        "\nAutomatic updates could not be set up.");
-            }
-        });
-    }
-
-    private void calculate(LocalDate date, List<ExposureCalculationPreset> presets,
-                           long lowerbound, long upperbound, String note) {
-        calculationRepository.triggerCalculation(presets, lowerbound, upperbound, new RepositoryCallback<>() {
-            @Override
-            public void onSuccess(String result) {
-                finish("Calculation finished for " + date + note);
-            }
-
-            @Override
-            public void onFailure(Throwable error) {
-                finish(error.getMessage() + note);
+                finish("Could not turn on " + error.getMessage() + ". Others before it may be on; "
+                        + "check Timeline Settings, then try again.");
             }
         });
     }

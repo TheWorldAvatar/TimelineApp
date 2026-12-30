@@ -154,6 +154,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
 
     // Most recent fix of any quality (diagnostics only).
     private Location latestLocation;
+    private long latestReceivedMs;
 
     // Most recent fix that passed the gates. Re-recorded every tick until a newer one arrives.
     private Location lastGoodFix;
@@ -296,31 +297,31 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         }
     };
 
-    /**
-     * Speed in m/s of the latest good fix, or null if there is no fix, it is older than
-     * maxAgeMs, or the provider reported no speed. Used by the activity classifier.
-     */
-    public Float getRecentSpeedMps(long maxAgeMs) {
-        Location fix = lastGoodFix;
-        if (fix == null || !fix.hasSpeed() || fixAgeMs(fix) > maxAgeMs) {
-            return null;
+    /** A fix and when it arrived, on the monotonic clock. */
+    public static class ReceivedFix {
+        public final Location location;
+        public final long receivedMs;
+
+        ReceivedFix(Location location, long receivedMs) {
+            this.location = location;
+            this.receivedMs = receivedMs;
         }
-        return fix.getSpeed();
     }
 
     /**
      * Latest incoming fix, including ones the stationary guard did not record, or null if it is
-     * too old or inaccurate. Mock fixes often lack valid time and accuracy, so are not checked.
+     * too old or inaccurate. Age is counted from arrival, as mock fixes often carry invalid
+     * timestamps; their accuracy is not checked either. Used by the activity classifier.
      */
-    public Location getLatestFix(long maxAgeMs, float maxAccuracyM) {
+    public ReceivedFix getLatestReceivedFix(long maxAgeMs, float maxAccuracyM) {
         synchronized (sensorDataLock) {
-            Location fix = latestLocation;
-            if (fix == null || useMockLocation) {
-                return fix;
+            if (latestLocation == null
+                    || SystemClock.elapsedRealtime() - latestReceivedMs > maxAgeMs) {
+                return null;
             }
-            boolean usable = fix.hasAccuracy() && fix.getAccuracy() <= maxAccuracyM
-                    && fixAgeMs(fix) <= maxAgeMs;
-            return usable ? fix : null;
+            boolean usable = useMockLocation || (latestLocation.hasAccuracy()
+                    && latestLocation.getAccuracy() <= maxAccuracyM);
+            return usable ? new ReceivedFix(latestLocation, latestReceivedMs) : null;
         }
     }
 
@@ -372,6 +373,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         String verdict;
         synchronized (sensorDataLock) {
             latestLocation = location;
+            latestReceivedMs = SystemClock.elapsedRealtime();
 
             if (!good) {
                 verdict = "REJECTED(accuracy)";

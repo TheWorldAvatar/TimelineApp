@@ -1,6 +1,5 @@
 package uk.ac.cam.cares.jps.sensor;
 
-import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -9,9 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.hardware.SensorManager;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
@@ -21,7 +18,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
-import androidx.core.content.ContextCompat;
 import androidx.work.BackoffPolicy;
 import androidx.work.Constraints;
 import androidx.work.Data;
@@ -211,18 +207,12 @@ public class SensorService extends Service {
         }
 
         if (selectedSensors.contains(SensorType.ACTIVITY)) {
-            if (!checkActivityRecognitionPermission()) {
-                LOGGER.warn("Activity Recognition permission not granted: step detector unavailable, "
-                        + "activity is classified from accelerometer and speed only.");
-            }
             LocationHandler locationHandler = null;
             if (selectedSensors.contains(SensorType.LOCATION)
                     && sensorHandlerManager.getSensorHandler(SensorType.LOCATION) instanceof LocationHandler) {
                 locationHandler = (LocationHandler) sensorHandlerManager.getSensorHandler(SensorType.LOCATION);
             }
             activityClassifier = new SensorActivityClassifier(
-                    SensorService.this,
-                    (SensorManager) getSystemService(SENSOR_SERVICE),
                     sensorLocalSource,
                     locationHandler,
                     sessionId);
@@ -390,15 +380,6 @@ public class SensorService extends Service {
                 .setOngoing(true)
                 .setContentIntent(pendingIntent)
                 .build();
-    }
-
-    private boolean checkActivityRecognitionPermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACTIVITY_RECOGNITION)
-                != PackageManager.PERMISSION_GRANTED) {
-            LOGGER.warn("Activity Recognition permission not granted.");
-            return false;
-        }
-        return true;
     }
 
     @Override

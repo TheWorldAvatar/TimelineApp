@@ -294,7 +294,15 @@ public class AppPreferenceViewModel extends ViewModel {
     public LiveData<String> getExposureCalcType() { return _exposureCalcType; }
     public LiveData<String> getExposureDistance() { return _exposureDistance; }
 
+    private final MutableLiveData<Boolean> _datasetsFailed = new MutableLiveData<>(false);
+
+    /** True when the last attempt to load the datasets failed. */
+    public LiveData<Boolean> getDatasetsFailed() {
+        return _datasetsFailed;
+    }
+
     public void loadAvailableDatasets() {
+        _datasetsFailed.setValue(false);
         exposureDatasetRepository.getDatasets(new RepositoryCallback<>() {
             @Override
             public void onSuccess(List<ExposureDataset> result) {
@@ -304,6 +312,7 @@ public class AppPreferenceViewModel extends ViewModel {
             @Override
             public void onFailure(Throwable error) {
                 LOGGER.error("failed to load exposure datasets", error);
+                _datasetsFailed.postValue(true);
             }
         });
     }

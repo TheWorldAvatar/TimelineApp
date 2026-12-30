@@ -316,7 +316,7 @@ public class ExposureOverviewViewModel extends ViewModel {
                 return;
             }
 
-            fetchFirstSegmentJson(day, generation, forceRefresh, new DayJsonCallback() {
+            fetchFirstSegmentJson(day, generation, true, new DayJsonCallback() {
                 @Override
                 public void onResult(@Nullable String json) {
                     DaySummary parsed = parseDayResults(day, json);
@@ -778,7 +778,8 @@ public class ExposureOverviewViewModel extends ViewModel {
             if (!host.equals(root.optString("host", ""))) return null;
             DayStatus status = DayStatus.valueOf(root.optString("status", DayStatus.MISSING.name()));
             if (status != DayStatus.CALCULATED && status != DayStatus.MISSING) return null;
-            if (allowStale && status != DayStatus.CALCULATED) return null;
+            // "Missing" is never reused: the server may have calculated the day since
+            if (status != DayStatus.CALCULATED) return null;
             long fetchedAt = root.optLong("fetchedAt", 0L);
             long dayEnd = day.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
             if (!allowStale && fetchedAt < dayEnd + FINALISATION_GRACE_MS) return null;

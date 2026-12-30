@@ -10,8 +10,8 @@ import android.os.SystemClock;
  * and utilizes the framework provided by the abstract class
  * to manage sensor registration, data collection, and event handling.
  * <p>
- * Samples are throttled to about 5 Hz: the activity classifier registers its own faster
- * accelerometer listener, which can make this handler receive events at the faster rate too.
+ * Samples are throttled to about 5 Hz, as another faster accelerometer listener would otherwise
+ * make this handler receive events at the faster rate too.
  */
 public class AccelerometerHandler extends AbstractSensorHandler {
 

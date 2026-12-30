@@ -716,7 +716,7 @@ public class CompareTripsFragment extends Fragment {
                     mLp.topMargin = dp(4);
                     missingTrack.setLayoutParams(mLp);
                     missingTrack.setPadding(dp(10), dp(5), dp(10), dp(5));
-                    missingTrack.setText("Run exposure calculation for this dataset and buffer");
+                    missingTrack.setText("No result yet for this dataset and buffer");
                     missingTrack.setTextColor(onSurfaceVariant);
                     missingTrack.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
                     GradientDrawable missingBg = new GradientDrawable();

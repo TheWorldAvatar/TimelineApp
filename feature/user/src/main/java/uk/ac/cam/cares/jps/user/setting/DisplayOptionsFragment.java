@@ -37,7 +37,7 @@ import uk.ac.cam.cares.jps.utils.RepositoryCallback;
 /**
  * Advanced Options screen, reached from the profile dialog.
  * Lets the user trigger calculation and use mock location. (Choosing which datasets are drawn on
- * the map lives in Exposure Calculation Settings, see ExposureSettingFragment.)
+ * the map lives in Automatic Exposure Calculation, see ExposureSettingFragment.)
  */
 @AndroidEntryPoint
 public class DisplayOptionsFragment extends Fragment {

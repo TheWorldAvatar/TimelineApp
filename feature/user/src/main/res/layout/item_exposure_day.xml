@@ -157,7 +157,7 @@
                     android:layout_weight="1"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
-                    android:text="Select Calculation"
+                    android:text="Set up calculations"
                     android:textSize="12.5sp" />
 
                 <com.google.android.material.button.MaterialButton

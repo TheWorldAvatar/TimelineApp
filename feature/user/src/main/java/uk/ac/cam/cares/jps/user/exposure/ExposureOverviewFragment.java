@@ -35,7 +35,6 @@ import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureOverviewBinding;
-import uk.ac.cam.cares.jps.user.setting.ExposureSettingFragment;
 
 @AndroidEntryPoint
 public class ExposureOverviewFragment extends Fragment implements ExposureDayAdapter.Listener {
@@ -136,11 +135,11 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             if (empty) {
                 ExposureOverviewViewModel.Filter activeFilter = viewModel.filter.getValue();
                 if (activeFilter == ExposureOverviewViewModel.Filter.MISSING) {
-                    binding.tvEmptyState.setText("All recorded days are calculated");
+                    binding.tvEmptyState.setText("All recorded days have results");
                     binding.tvEmptyStateSub.setText("Every trajectory day in this month already has exposure results.");
                 } else if (activeFilter == ExposureOverviewViewModel.Filter.CALCULATED) {
-                    binding.tvEmptyState.setText("No calculated days yet");
-                    binding.tvEmptyStateSub.setText("Switch to Missing or All to run exposure calculations for recorded days.");
+                    binding.tvEmptyState.setText("No results yet");
+                    binding.tvEmptyStateSub.setText("Turn on calculations under Automatic Exposure Calculation.");
                 } else {
                     binding.tvEmptyState.setText("No trajectory days recorded");
                     binding.tvEmptyStateSub.setText("Record a trip or switch to another month above.");
@@ -272,10 +271,8 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
     }
 
     @Override
-    public void onSelectCalculation(LocalDate date) {
-        Bundle args = new Bundle();
-        args.putString(ExposureSettingFragment.ARG_PENDING_CALC_DATE, date.toString());
-        NavHostFragment.findNavController(this).navigate(R.id.action_global_exposure_setting, args);
+    public void onSetUpCalculations() {
+        NavHostFragment.findNavController(this).navigate(R.id.action_global_exposure_setting);
     }
 
     @Override

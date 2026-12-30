@@ -1,5 +1,5 @@
 {
-  "_help": "Add one entry to 'datasets' per checklist item, then rebuild the app. id: unique, never change it once released. name: shown in the checklist. iri: dataset IRI. raster: true for raster data. layer: optional GeoServer layer name without 'twa:', if it differs from the name in lowercase with underscores. calculations: one per run; distance is in metres.",
+  "_help": "Used for drawing datasets on the map and for fallback units. The calculation checklist comes from getDatasets. id: unique. iri: dataset IRI. raster: true for raster data. layer: optional GeoServer layer name without 'twa:', if it differs from the name in lowercase with underscores.",
   "datasets": [
     {
       "id": "hawker_centre",

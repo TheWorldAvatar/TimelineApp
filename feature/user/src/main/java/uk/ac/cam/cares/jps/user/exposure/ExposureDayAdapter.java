@@ -30,7 +30,7 @@ import uk.ac.cam.cares.jps.user.databinding.ItemExposureDayBinding;
 public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.DayViewHolder> {
 
     public interface Listener {
-        void onSelectCalculation(LocalDate date);
+        void onSetUpCalculations();
         void onCompareTrips(LocalDate date);
     }
 
@@ -201,18 +201,11 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
                 boolean hasResults = day.status == ExposureOverviewViewModel.DayStatus.CALCULATED
                         && !day.configs.isEmpty();
 
-                b.btnSelectCalculation.setEnabled(!busy);
                 b.btnCompareTrips.setVisibility(hasResults ? View.VISIBLE : View.GONE);
+                // only days without results need a way to the settings
+                b.btnSelectCalculation.setVisibility(!busy && day.configs.isEmpty() ? View.VISIBLE : View.GONE);
 
-                if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
-                    b.btnSelectCalculation.setText("Calculating…");
-                } else if (day.configs.isEmpty()) {
-                    b.btnSelectCalculation.setText("Calculate Exposures");
-                } else {
-                    b.btnSelectCalculation.setText("Add / Recalculate");
-                }
-
-                b.btnSelectCalculation.setOnClickListener(v -> listener.onSelectCalculation(day.date));
+                b.btnSelectCalculation.setOnClickListener(v -> listener.onSetUpCalculations());
                 b.btnCompareTrips.setOnClickListener(v -> listener.onCompareTrips(day.date));
             }
         }
@@ -239,9 +232,9 @@ public class ExposureDayAdapter extends RecyclerView.Adapter<ExposureDayAdapter.
                 } else if (day.status == ExposureOverviewViewModel.DayStatus.UNAVAILABLE) {
                     b.tvMissingHint.setText("Could not reach the server for this day · tap refresh to retry.");
                 } else if (day.status == ExposureOverviewViewModel.DayStatus.RUNNING) {
-                    b.tvMissingHint.setText("Running selected exposure calculations…");
+                    b.tvMissingHint.setText("The server is calculating exposure…");
                 } else {
-                    b.tvMissingHint.setText("Trajectory recorded · Tap below to choose datasets and calculate exposures.");
+                    b.tvMissingHint.setText("Trajectory recorded · No results yet. Turned-on calculations run automatically.");
                 }
                 return;
             }

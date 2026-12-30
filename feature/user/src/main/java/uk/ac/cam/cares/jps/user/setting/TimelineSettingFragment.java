@@ -21,12 +21,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.List;
+
 import javax.inject.Inject;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.data.ExposureCalculationAgentRepository;
 import uk.ac.cam.cares.jps.data.TrajectoryRepository;
-import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
+import uk.ac.cam.cares.jps.model.ExposureDataset;
 import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.utils.RepositoryCallback;
@@ -35,6 +37,7 @@ import uk.ac.cam.cares.jps.user.databinding.FragmentTimelineSettingBinding;
 @AndroidEntryPoint
 public class TimelineSettingFragment extends Fragment {
     private FragmentTimelineSettingBinding binding;
+    private String schedulesJson;
     private AppPreferenceViewModel appPreferenceViewModel;
     private RecordingViewModel recordingViewModel;
     @Inject
@@ -57,6 +60,10 @@ public class TimelineSettingFragment extends Fragment {
 
         setupSpinner();
         initListeners();
+        appPreferenceViewModel.getAvailableDatasets().observe(getViewLifecycleOwner(), datasets -> {
+            if (schedulesJson != null) showSchedules(schedulesJson);
+        });
+        appPreferenceViewModel.loadAvailableDatasets();
         loadSchedules();
         return binding.getRoot();
     }
@@ -96,7 +103,8 @@ public class TimelineSettingFragment extends Fragment {
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Delete trajectory history?")
                 .setMessage("This clears the history from all your registered phones and cannot be undone. "
-                        + "Automatic calculations are kept. Data still waiting to upload may appear again. "
+                        + "Automatic exposure calculations are NOT removed: they stay on until you stop "
+                        + "them under Active automatic calculations. Data still waiting to upload may appear again. "
                         + "The app will restart.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Delete", (dialog, which) -> deleteHistory())
@@ -141,12 +149,13 @@ public class TimelineSettingFragment extends Fragment {
     }
 
     private void showSchedules(String json) {
+        schedulesJson = json;
         binding.schedulesList.removeAllViews();
         try {
             JSONArray schedules = new JSONArray(json);
             binding.schedulesStatus.setText(schedules.length() == 0
-                    ? "None yet. Datasets you submit on the exposure calculation page appear here."
-                    : "Tap an entry to remove it.");
+                    ? "None yet. Turn one on under Automatic Exposure Calculation."
+                    : "Tap an entry to stop it and delete its results.");
             for (int i = 0; i < schedules.length(); i++) {
                 JSONObject schedule = schedules.getJSONObject(i);
                 JSONObject settings = schedule.getJSONObject("settings");
@@ -170,10 +179,13 @@ public class TimelineSettingFragment extends Fragment {
     private String describe(JSONObject settings) {
         String iri = settings.optString("dataset_iri");
         String name = iri;
-        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
-            if (preset.getDatasetIri().equals(iri)) {
-                name = preset.getDisplayName();
-                break;
+        List<ExposureDataset> datasets = appPreferenceViewModel.getAvailableDatasets().getValue();
+        if (datasets != null) {
+            for (ExposureDataset dataset : datasets) {
+                if (dataset.getIri().equals(iri)) {
+                    name = dataset.getLabel();
+                    break;
+                }
             }
         }
         String type = settings.optString("rdf_type");
@@ -183,11 +195,10 @@ public class TimelineSettingFragment extends Fragment {
 
     private void confirmRemoveSchedule(String id, String label) {
         new MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Remove automatic calculation?")
-                .setMessage(label + "\n\nIts exposure results are deleted too, including ones you "
-                        + "calculated manually.")
+                .setTitle("Stop automatic calculation?")
+                .setMessage(label + "\n\nIts exposure results are deleted too.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove", (dialog, which) ->
+                .setPositiveButton("Stop and delete", (dialog, which) ->
                         calculationRepository.deleteSchedule(id, new RepositoryCallback<>() {
                             @Override
                             public void onSuccess(String result) {
@@ -196,7 +207,7 @@ public class TimelineSettingFragment extends Fragment {
 
                             @Override
                             public void onFailure(Throwable error) {
-                                if (binding != null) toast("Could not remove it. Please try again.");
+                                if (binding != null) toast("Could not stop it. Please try again.");
                             }
                         }))
                 .show();

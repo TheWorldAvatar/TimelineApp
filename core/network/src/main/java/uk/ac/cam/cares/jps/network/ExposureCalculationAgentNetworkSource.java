@@ -15,7 +15,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -32,67 +31,6 @@ public class ExposureCalculationAgentNetworkSource {
         this.context = context;
     }
 
-    /**
-     * @param accessToken bearer token for exposure-calculation-agent
-     * @param rdfType     IRI of the calculation type, e.g. .../ontoexposure/TrajectoryCount
-     * @param distance    buffer distance in metres
-     * @param datasetIri  IRI of the exposure dataset (from ExposureFeatureInfoAgent's dataset list)
-     */
-    public void triggerCalculation(String accessToken, String rdfType, String distance, String datasetIri,
-                                    Long lowerbound, Long upperbound,
-                                    Response.Listener<String> onSuccess, Response.ErrorListener onFailure) {
-        HttpUrl.Builder urlBuilder = HttpUrl.get(context.getString(uk.ac.cam.cares.jps.utils.R.string.host_with_port)).newBuilder()
-                .addPathSegments(context.getString(uk.ac.cam.cares.jps.utils.R.string.exposurecalculationagent_triggerCalculation))
-                .addQueryParameter("rdf_type", rdfType)
-                .addQueryParameter("distance", distance)
-                .addQueryParameter("dataset_iri", datasetIri);
-
-        if (lowerbound != null) {
-            urlBuilder.addQueryParameter("lowerbound", Instant.ofEpochMilli(lowerbound).toString());
-        }
-        if (upperbound != null) {
-            urlBuilder.addQueryParameter("upperbound", Instant.ofEpochMilli(upperbound).toString());
-        }
-
-        String uri = urlBuilder.build().toString();
-        LOGGER.info("Triggering exposure-calculation-agent: " + uri);
-
-        StringRequest request = new StringRequest(Request.Method.POST, uri, onSuccess, error -> {
-            LOGGER.error("exposure-calculation-agent call failed", error);
-            onFailure.onErrorResponse(error);
-        }) {
-            @Override
-            public Map<String, String> getHeaders() {
-                Map<String, String> headers = new HashMap<>();
-                headers.put("Authorization", "Bearer " + accessToken);
-                return headers;
-            }
-        };
-        request.setRetryPolicy(new DefaultRetryPolicy(1000000, 2, DefaultRetryPolicy.DEFAULT_BACKOFF_MULT));
-        requestQueue.add(request);
-    }
-
-    /**
-     * Fetch the authenticated user's queued and running jobs (JSON array). Finished jobs are not listed.
-     */
-    public void getActiveJobs(String accessToken, Response.Listener<String> onSuccess, Response.ErrorListener onFailure) {
-        String uri = HttpUrl.get(context.getString(uk.ac.cam.cares.jps.utils.R.string.host_with_port)).newBuilder()
-                .addPathSegments(context.getString(uk.ac.cam.cares.jps.utils.R.string.exposurecalculationagent_jobs_active))
-                .build().toString();
-
-        StringRequest request = new StringRequest(Request.Method.GET, uri, onSuccess, onFailure) {
-            @Override
-            public Map<String, String> getHeaders() {
-                Map<String, String> headers = new HashMap<>();
-                headers.put("Authorization", "Bearer " + accessToken);
-                return headers;
-            }
-        };
-        request.setRetryPolicy(new DefaultRetryPolicy(15000, 1, DefaultRetryPolicy.DEFAULT_BACKOFF_MULT));
-        requestQueue.add(request);
-    }
-
-    // Paths are kept here so an existing local network_config.xml does not need new entries
     private static final String SCHEDULES_PATH = "exposure-calculation-agent/timeline/schedules";
 
     /** Registers a schedule; the agent returns the existing ID if the settings are already registered. */

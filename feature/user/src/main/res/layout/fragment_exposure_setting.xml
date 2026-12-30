@@ -23,7 +23,7 @@
                 android:background="?attr/colorSurface"
                 app:navigationIcon="@drawable/back"
                 app:navigationIconTint="?attr/colorOnSurface"
-                app:title="Exposure Calculation"
+                app:title="Automatic Calculation"
                 app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
                 app:titleTextColor="?attr/colorOnSurface" />
 
@@ -62,8 +62,25 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Calculations"
+                            android:text="Calculate automatically"
                             android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="Tick datasets and, if needed, type a radius in metres (50 if left blank). The server does the calculating. Stop one in Timeline Settings."
+                            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/tv_dataset_state"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="Loading datasets…"
+                            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <LinearLayout
@@ -73,19 +90,12 @@
                             android:orientation="vertical" />
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btn_calculation_date"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp" />
-
-                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/btn_submit"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:minHeight="48dp"
-                            android:text="Submit"
+                            android:text="Turn on automatic calculation"
                             app:cornerRadius="12dp" />
 
                         <TextView
@@ -99,7 +109,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Which datasets are drawn on the map (up to 3, each in its own colour). Applies immediately,
-                     independent of the Submit button above, which only concerns the calculations. -->
+                     independent of the button above, which only concerns the calculations. -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

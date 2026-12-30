@@ -8,7 +8,6 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -64,14 +63,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import uk.ac.cam.cares.jps.sensor.ui.RecordingViewModel;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectoryByDate;
 import uk.ac.cam.cares.jps.timeline.model.trajectory.TrajectorySegment;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureBufferViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.ExposureFeatureInfoViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.NormalBottomSheetViewModel;
 import uk.ac.cam.cares.jps.timeline.viewmodel.TrajectoryViewModel;
-import uk.ac.cam.cares.jps.timeline.viewmodel.ScheduledExposureViewModel;
 import uk.ac.cam.cares.jps.timelinemap.R;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 
@@ -100,7 +97,6 @@ public class TrajectoryManager {
     private final MapView mapView;                   // needed by setTrajectoryVisible() outside the constructor
     private boolean trajectoryVisible = true;
     private boolean clickListenerRegistered = false;
-    private final ScheduledExposureViewModel scheduledExposureViewModel;
     private LocalDate pendingAutoRefreshDate = null;
     private TrajectorySegment pendingReselectSegment = null;
     private boolean hadEmptyTrajectoryBeforeRefresh = false;
@@ -131,8 +127,6 @@ public class TrajectoryManager {
         normalBottomSheetViewModel = new ViewModelProvider(fragment).get(NormalBottomSheetViewModel.class);
         exposureBufferViewModel = new ViewModelProvider(fragment.requireActivity()).get(ExposureBufferViewModel.class);
         exposureFeatureInfoViewModel = new ViewModelProvider(fragment).get(ExposureFeatureInfoViewModel.class);
-        scheduledExposureViewModel = new ViewModelProvider(fragment).get(ScheduledExposureViewModel.class);
-        RecordingViewModel recordingViewModel = new ViewModelProvider(fragment).get(RecordingViewModel.class);
         displayOptionsViewModel = new ViewModelProvider(fragment.requireActivity()).get(DisplayOptionsViewModel.class);
         this.mapView = mapView;
 
@@ -149,20 +143,8 @@ public class TrajectoryManager {
         String selectedColor = getColorHex(fragment.requireContext(), R.attr.colorSelected);
         this.selectedColor = selectedColor;
 
-        // Periodically reload the trajectory and calculate exposure. Trips are processed on the server.
-        new AutoRefreshRunner(
-                fragment.getViewLifecycleOwner(),
-                scheduledExposureViewModel,
-                normalBottomSheetViewModel,
-                recordingViewModel,
-                this::refreshTrajectory
-        );
-
-        scheduledExposureViewModel.error.observe(fragment.getViewLifecycleOwner(), error -> {
-            if (error != null) {
-                Toast.makeText(mapView.getContext(), "Calculation failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        });
+        // Periodically reload the trajectory. Trips and exposure are processed on the server.
+        new AutoRefreshRunner(fragment.getViewLifecycleOwner(), this::refreshTrajectory);
 
         // colouring by trips/visits or by activity, chosen on the Display Options screen
         legendRoot = fragment.requireView();

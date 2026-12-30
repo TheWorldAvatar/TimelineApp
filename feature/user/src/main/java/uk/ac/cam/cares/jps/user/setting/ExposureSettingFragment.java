@@ -1,14 +1,16 @@
 package uk.ac.cam.cares.jps.user.setting;
 
-import android.app.DatePickerDialog;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -18,13 +20,10 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.checkbox.MaterialCheckBox;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -32,6 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.model.ExposureCalculationPreset;
 import uk.ac.cam.cares.jps.model.ExposureDataset;
 import uk.ac.cam.cares.jps.model.ExposureDisplaySlots;
+import uk.ac.cam.cares.jps.model.ExposureScheduleRequest;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.AppPreferenceViewModel;
 import uk.ac.cam.cares.jps.ui.impl.viewmodel.DisplayOptionsViewModel;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureSettingBinding;
@@ -39,14 +39,25 @@ import uk.ac.cam.cares.jps.user.databinding.FragmentExposureSettingBinding;
 @AndroidEntryPoint
 public class ExposureSettingFragment extends Fragment {
 
-    public static final String ARG_PENDING_CALC_DATE = "pending_calc_date";
-
     private FragmentExposureSettingBinding binding;
     private AppPreferenceViewModel appPreferenceViewModel;
     private DisplayOptionsViewModel displayOptionsViewModel;
     private ExposureSubmitViewModel submitViewModel;
-    private LocalDate calculationDate = LocalDate.now();
-    private final Map<String, MaterialCheckBox> calculationBoxes = new LinkedHashMap<>();
+    private static final String DEFAULT_RADIUS_METERS = "50";
+    /** The dataset checklist for calculation, keyed by dataset IRI. */
+    private final Map<String, CalculationRow> calculationRows = new LinkedHashMap<>();
+
+    private static final class CalculationRow {
+        final ExposureDataset dataset;
+        final MaterialCheckBox box;
+        final EditText radius;
+
+        CalculationRow(ExposureDataset dataset, MaterialCheckBox box, EditText radius) {
+            this.dataset = dataset;
+            this.box = box;
+            this.radius = radius;
+        }
+    }
 
     // "Show datasets on map" card: which datasets are drawn, up to ExposureDisplaySlots.MAX_SLOTS
     private boolean suppressDatasetSwitchEvent = false;
@@ -71,7 +82,7 @@ public class ExposureSettingFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
-        setupCalculationChecklist(savedInstanceState);
+        setupCalculationChecklist();
         appPreferenceViewModel.loadExposureParams();
         appPreferenceViewModel.loadAvailableDatasets();
         setupDatasetDisplay();
@@ -83,75 +94,118 @@ public class ExposureSettingFragment extends Fragment {
 
     // ---- Calculation checklist ----------------------------------------------------------------------------
 
-    private void setupCalculationChecklist(@Nullable Bundle savedInstanceState) {
-        String date = savedInstanceState != null ? savedInstanceState.getString(ARG_PENDING_CALC_DATE)
-                : getArguments() != null ? getArguments().getString(ARG_PENDING_CALC_DATE) : null;
-        if (date != null && !date.isEmpty()) {
-            calculationDate = LocalDate.parse(date);
-        }
-        showCalculationDate();
-
-        calculationBoxes.clear();
+    private void setupCalculationChecklist() {
+        calculationRows.clear();
         binding.calculationContainer.removeAllViews();
-        for (ExposureCalculationPreset preset : ExposureCalculationPreset.getAllPresets()) {
-            MaterialCheckBox box = new MaterialCheckBox(requireContext());
-            box.setText(preset.getDisplayName());
-            box.setTextSize(15f);
-            box.setOnClickListener(v -> appPreferenceViewModel.setSelectedExposurePresetIds(tickedIds()));
-            binding.calculationContainer.addView(box);
-            calculationBoxes.put(preset.getId(), box);
-        }
-        appPreferenceViewModel.getSelectedExposurePresetIds().observe(getViewLifecycleOwner(), ids -> {
-            if (ids == null) return;
-            for (Map.Entry<String, MaterialCheckBox> entry : calculationBoxes.entrySet()) {
-                entry.getValue().setChecked(ids.contains(entry.getKey()));
+        appPreferenceViewModel.getAvailableDatasets().observe(getViewLifecycleOwner(), this::rebuildCalculationRows);
+        appPreferenceViewModel.getDatasetsFailed().observe(getViewLifecycleOwner(), failed -> {
+            if (Boolean.TRUE.equals(failed)) {
+                binding.tvDatasetState.setText("Could not load datasets. Tap here to retry.");
+                binding.tvDatasetState.setVisibility(View.VISIBLE);
             }
         });
-
-        binding.btnCalculationDate.setOnClickListener(v -> {
-            DatePickerDialog dialog = new DatePickerDialog(requireContext(), (picker, year, month, day) -> {
-                calculationDate = LocalDate.of(year, month + 1, day);
-                showCalculationDate();
-            }, calculationDate.getYear(), calculationDate.getMonthValue() - 1, calculationDate.getDayOfMonth());
-            dialog.getDatePicker().setMaxDate(System.currentTimeMillis());
-            dialog.show();
+        binding.tvDatasetState.setOnClickListener(v -> {
+            binding.tvDatasetState.setText("Loading datasets…");
+            appPreferenceViewModel.loadAvailableDatasets();
         });
 
         binding.btnSubmit.setOnClickListener(v -> {
-            List<String> ids = tickedIds();
-            if (ids.isEmpty()) {
-                Toast.makeText(requireContext(), "Tick at least one calculation", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            appPreferenceViewModel.setSelectedExposurePresetIds(ids);
-            submitViewModel.submit(calculationDate, ExposureCalculationPreset.fromIds(ids));
+            List<ExposureScheduleRequest> requests = tickedRequests();
+            if (requests != null) submitViewModel.submit(requests);
         });
 
         submitViewModel.isRunning().observe(getViewLifecycleOwner(), running -> {
             boolean busy = Boolean.TRUE.equals(running);
             binding.btnSubmit.setEnabled(!busy);
-            binding.btnSubmit.setText(busy ? "Calculating…" : "Submit");
+            binding.btnSubmit.setText(busy ? "Saving…" : "Turn on automatic calculation");
         });
         submitViewModel.getStatus().observe(getViewLifecycleOwner(), binding.tvCalculationStatus::setText);
     }
 
-    private List<String> tickedIds() {
-        List<String> ids = new ArrayList<>();
-        for (Map.Entry<String, MaterialCheckBox> entry : calculationBoxes.entrySet()) {
-            if (entry.getValue().isChecked()) ids.add(entry.getKey());
+    /** One row per dataset with a supported calculation type. Ticks and typed radii survive a reload. */
+    private void rebuildCalculationRows(List<ExposureDataset> datasets) {
+        if (binding == null || datasets == null) return;
+
+        Map<String, CalculationRow> previous = new LinkedHashMap<>(calculationRows);
+        calculationRows.clear();
+        binding.calculationContainer.removeAllViews();
+        List<String> unsupported = new ArrayList<>();
+
+        for (ExposureDataset dataset : datasets) {
+            List<String> types = dataset.getTimelineCalculationTypes();
+            if (types.isEmpty()) {
+                unsupported.add(dataset.getLabel());
+                continue;
+            }
+            List<String> typeNames = new ArrayList<>();
+            for (String type : types) typeNames.add(ExposureDataset.shortName(type));
+
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
+            MaterialCheckBox box = new MaterialCheckBox(requireContext());
+            box.setText(dataset.getLabel() + "\n" + String.join(", ", typeNames));
+            box.setTextSize(14f);
+            box.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(box);
+
+            EditText radius = new EditText(requireContext());
+            radius.setHint(DEFAULT_RADIUS_METERS);   // greyed out until the user types over it
+            radius.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            radius.setGravity(Gravity.END);
+            radius.setContentDescription("Radius in metres for " + dataset.getLabel());
+            row.addView(radius, new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView unit = new TextView(requireContext());
+            unit.setText(" m");
+            row.addView(unit);
+
+            CalculationRow old = previous.get(dataset.getIri());
+            if (old != null) {
+                box.setChecked(old.box.isChecked());
+                radius.setText(old.radius.getText());
+            }
+            binding.calculationContainer.addView(row);
+            calculationRows.put(dataset.getIri(), new CalculationRow(dataset, box, radius));
         }
-        return ids;
+
+        String note = "";
+        if (calculationRows.isEmpty()) note = "No datasets can be calculated yet.";
+        if (!unsupported.isEmpty()) {
+            note += (note.isEmpty() ? "" : "\n") + "No supported calculation type: " + String.join(", ", unsupported);
+        }
+        binding.tvDatasetState.setText(note);
+        binding.tvDatasetState.setVisibility(note.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private void showCalculationDate() {
-        binding.btnCalculationDate.setText("Date: " + calculationDate.format(
-                DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault())));
-    }
-
-    @Override
-    public void onSaveInstanceState(@NonNull Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putString(ARG_PENDING_CALC_DATE, calculationDate.toString());
+    /** @return the calculations to register, or null (after telling the user) if the input is not usable. */
+    @Nullable
+    private List<ExposureScheduleRequest> tickedRequests() {
+        List<ExposureScheduleRequest> requests = new ArrayList<>();
+        for (CalculationRow row : calculationRows.values()) {
+            if (!row.box.isChecked()) continue;
+            String text = row.radius.getText().toString().trim();
+            double distance;
+            try {
+                distance = Double.parseDouble(text.isEmpty() ? DEFAULT_RADIUS_METERS : text);
+            } catch (NumberFormatException e) {
+                distance = 0;
+            }
+            if (!(distance > 0) || Double.isInfinite(distance)) {
+                row.radius.setError("Enter a radius above 0");
+                return null;
+            }
+            for (String type : row.dataset.getTimelineCalculationTypes()) {
+                requests.add(new ExposureScheduleRequest(
+                        row.dataset.getLabel(), row.dataset.getIri(), type, distance));
+            }
+        }
+        if (requests.isEmpty()) {
+            Toast.makeText(requireContext(), "Tick at least one dataset", Toast.LENGTH_SHORT).show();
+            return null;
+        }
+        return requests;
     }
 
     // ---- "Show datasets on map" ---------------------------------------------------------------------------
@@ -319,7 +373,7 @@ public class ExposureSettingFragment extends Fragment {
         datasetBoxes.clear();
         datasetSwatches.clear();
         datasetOptions.clear();
-        calculationBoxes.clear();
+        calculationRows.clear();
         binding = null;
     }
 }

@@ -32,9 +32,9 @@ This is an Android app for recording sensor data, visualising user trajectories 
 - User login (Keycloak, OpenID Connect)
 - Record sensor data, including location, acceleration, ambient light, noise level etc., with optional auto-start recording
 - Visualise daily trajectories on a map, split into dwells and trips and coloured by type or activity
-- Calculate exposures along a day's trajectory: tick the datasets, pick a date and press Submit. The checklist comes from a [config file](#exposure-datasets)
+- Calculate exposures along a day's trajectory: tick datasets, set a radius if needed, and the server calculates them automatically. The checklist comes from the [server](#exposure-datasets)
 - Show up to 3 exposure datasets as layers on the map
-- Calculated Exposures: month overview of which days have results. Choosing to calculate a day opens the checklist with that date filled in
+- Calculated Exposures: month overview of which days have results. A day without results links to the automatic calculation page
 - Compare Trips: compare 2 to 4 days side by side against a baseline, showing how much time each day's exposure was calculated over
 - Weekly Exposure Trends: charts of an exposure metric over 1M, 6M or 1Y
 - In-app Help & Guide, FAQ and replayable app tour
@@ -109,7 +109,9 @@ The physical sensor pulling frequency is configured in [sensor_config.json](./co
 The frequency of flushing data to the local source and uploading data to the remote server is configured in [sensor_settings_config.json](./core/sensor/src/main/assets/sensor_settings_config.json).
 
 #### Exposure datasets
-The calculation checklist is defined in [exposure_datasets.json](./core/model/src/main/resources/exposure_datasets.json). Add an entry to `datasets` and rebuild the app:
+The calculation checklist comes from `exposure-feature-info-agent/timeline/getDatasets`, which returns `iri`, `name` and `permitted_calculation_types` for each dataset. Only types whose name starts with `Trajectory` can be run on a timeline, and datasets with none are not offered. Ticking a dataset registers every such type at the radius entered (50 m if blank).
+
+[exposure_datasets.json](./core/model/src/main/resources/exposure_datasets.json) is still used for drawing datasets on the map and for fallback units:
 
 ```json
 {
@@ -123,12 +125,12 @@ The calculation checklist is defined in [exposure_datasets.json](./core/model/sr
 
 | Field | Meaning |
 |---|---|
-| `id` | Unique. Saved ticks are stored by `id`, so do not change it once released |
+| `id` | Unique |
 | `name` | Label shown in the app |
 | `layer` | Optional GeoServer layer name, without `twa:`. Defaults to `name` in lowercase with spaces replaced by underscores |
 | `iri` | Dataset IRI in the knowledge graph |
 | `raster` | Optional, `true` for raster data |
-| `calculations` | One or more calculations to run. `type` is the calculation type, such as `TrajectoryCount` or `TrajectoryArea`, and `distance` is the buffer in metres |
+| `calculations` | Calculation types and their fallback `unit`. `type` and `distance` are required by the parser but no longer decide what is calculated |
 
 A malformed file or a duplicate `id` stops the app when the list is loaded.
 
@@ -157,8 +159,6 @@ Paths are relative to `host_with_port` and are defined in `network_config.xml`.
 | Dates that have data | `trajectoryqueryagent/getDatesWithData` |
 | Trajectory GeoJSON (WFS) | `geoserver-jwt-proxy/geoserver/twa/wfs` |
 | Raster layers such as NDVI (WMS) | `geoserver-jwt-proxy/geoserver/twa/wms` |
-| Trigger exposure calculation | `exposure-calculation-agent/calculate_exposure_for_timeline` |
-| Active exposure jobs | `exposure-calculation-agent/jobs/active` |
 | Register, list and delete exposure schedules | `exposure-calculation-agent/timeline/schedules` |
 | Delete trajectory history | `sensorloggermobileappagent/timeline/trajectories` |
 | Exposure feature info and datasets | `exposure-feature-info-agent/sql/timeline`, `exposure-feature-info-agent/timeline/getDatasets` |
@@ -399,13 +399,11 @@ Please refer to the [sensor module](core/sensor/README.md) for more details.
 ### Trips and exposure calculation
 Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. 
 
-Exposure is calculated when the user presses Submit in Exposure Calculation Settings (profile icon > Exposure Calculation Settings). The app runs the ticked calculations one at a time. Closing the app may stop the remaining ones. While the timeline screen is open with today selected and no recording in progress, the ticked calculations also run every 10 minutes.
-
-Submit also registers a schedule on the server for each ticked calculation. Schedules are listed, and can be removed, in Timeline Settings. Removing one deletes its results. The stack must set `TIMELINE_EXPOSURE_SCHEDULER_ENABLED=true`.
+The app does not run calculations itself. Under profile icon > Automatic Exposure Calculation, the user ticks calculations and turns them on, which registers a schedule on the server for each. Schedules are listed, and can be removed, in Timeline Settings. Removing one deletes its results. The stack must set `TIMELINE_EXPOSURE_SCHEDULER_ENABLED=true`.
 
 The app does not request trip processing. The trip agent's own scheduler does it, so the stack must set `TIMELINE_TRIP_SCHEDULER_ENABLED=true`.
 
-Each calculation is a dataset, a calculation type and a buffer distance, the radius around the path that counts as "near". The datasets drawn on the map (up to 3) are chosen on the same page, independently of the checklist.
+Each automatic calculation is a dataset, a calculation type and a buffer distance, the radius around the path that counts as "near". The datasets drawn on the map (up to 3) are chosen on the same page, independently of the checklist.
 
 ## Third-party components and licensing
 The repository is released under the licence in [LICENSE.txt](LICENSE.txt).
