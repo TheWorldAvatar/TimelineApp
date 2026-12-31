@@ -399,7 +399,7 @@ Please refer to the [sensor module](core/sensor/README.md) for more details.
 ### Trips and exposure calculation
 Exposure results are calculated on the server for a day's trajectory. The app sends requests to the agents listed in [Backend endpoints used by the app](#backend-endpoints-used-by-the-app) and presents the results in three screens, all reachable from the side menu: Calculated Exposures, Compare Trips and Weekly Exposure Trends. 
 
-The app does not run calculations itself. Under profile icon > Automatic Exposure Calculation, the user ticks calculations and turns them on, which registers a schedule on the server for each. Schedules are listed, and can be removed, in Timeline Settings. Removing one deletes its results. The stack must set `TIMELINE_EXPOSURE_SCHEDULER_ENABLED=true`.
+The app does not run calculations itself. Under profile icon > Exposure Calculations, the user selects calculation types per dataset and taps Start calculating, which registers a schedule on the server for each. Running schedules are listed, and can be stopped, on the same page. Removing one deletes its results. The stack must set `TIMELINE_EXPOSURE_SCHEDULER_ENABLED=true`.
 
 The app does not request trip processing. The trip agent's own scheduler does it, so the stack must set `TIMELINE_TRIP_SCHEDULER_ENABLED=true`.
 
@@ -410,3 +410,17 @@ The repository is released under the licence in [LICENSE.txt](LICENSE.txt).
 
 - **Mapbox Maps SDK and hosted map styles are proprietary.** They require Mapbox tokens (see [Mapbox](#mapbox)) and are subject to Mapbox's terms and usage billing. The app uses Mapbox's hosted light and dark styles.
 - The other libraries (AndroidX, Material Components, Hilt/Dagger, Room, WorkManager, OkHttp, Volley, AppAuth, CircleIndicator) are open source under the Apache 2.0 licence.
+
+## To do: features shown in the app but not implemented
+These buttons currently only open a "not implemented" dialog. Each needs to be built, or removed from the UI.
+
+| Feature | Where | What needs to be done |
+|---|---|---|
+| Privacy Settings | Profile pop-up and user page | Decide which settings it offers (for example data sharing or retention), add the screen, and add server support for any setting that affects stored data. |
+| Health Report | Profile pop-up and user page | Define what the report contains, which exposure results it is built from, then add the screen and any summary endpoint it needs. |
+| Location History | Profile pop-up and user page | Define how it differs from the Timeline Map and Calculated Exposures. Remove it if they already cover the need. |
+| Edit Profile | Account page | Link to the identity provider's account page (the simplest option), or build a form that updates the user through its API. |
+| Update Password | Account page | Start the identity provider's update-password flow. The app should not handle the password itself. |
+| Delete Account | Account page | Add a confirmed, authenticated deletion that removes the login account, trajectory history, exposure schedules and results, registered phones and local app data. |
+
+Code: `UserDialogFragment.java` (feature/timeline), `UserFragment.java` and `AccountSettingFragment.java` (feature/user).

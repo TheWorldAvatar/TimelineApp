@@ -79,21 +79,18 @@
 
 You can dismiss them at any time, and replay them whenever you like from Help > Replay App Tour.]]></string>
     <string name="features_tooltips_title">Built-in Help Tooltips</string>
-    <string name="features_auto_start_description"><![CDATA[When enabled, this feature automatically starts sensor recording the moment you open the app — no need to tap any buttons. \n\nYou can toggle this in Timeline Settings > Auto-Start Recording.\n\nThis is ideal if you want seamless, passive tracking without manual input.]]></string>
+    <string name="features_auto_start_description"><![CDATA[When enabled, this feature automatically starts sensor recording the moment you open the app — no need to tap any buttons. \n\nYou can toggle this in Recording & Data > Auto-Start Recording.\n\nThis is ideal if you want seamless, passive tracking without manual input.]]></string>
     <string name="features_auto_start_title">Auto-Start Recording</string>
     <string name="features_data_privacy_description"><![CDATA[Your recorded trajectory is uploaded to the Timeline server so that trips and exposures can be calculated.
 
-• Upload Frequency: choose how often data is sent (Timeline Settings)
 • Sensors: only the sensors you enable are recorded (Sensor Settings)
 
-Deleting history from within the app (Auto-delete and Delete All History Data) is coming soon.]]></string>
+You can delete your history under Recording & Data > Delete Trajectory History.]]></string>
     <string name="features_data_privacy_title">Your Data</string>
     <string name="features_sensor_preference_description">While the app works out of the box, you can fine-tune it. Go to Sensor Settings to:
 
 • Enable or disable specific sensors
-• Reduce battery use by switching off sensors you don’t need
-
-To control how often data is sent to the server, use Timeline Settings > Upload Frequency.</string>
+• Reduce battery use by switching off sensors you don’t need</string>
     <string name="features_sensor_preference_title">Customize Sensor Preferences</string>
     <string name="features_session_history_description">Your movement history is grouped by date and session in the bottom drawer of the main screen. Each session shows:\n\n• Where and when you moved\n• How long you stayed in one place\n• A visual trajectory line connecting your points\n\nThis helps you recall where you\'ve been.</string>
     <string name="features_senssion_history_title">View Past Sessions at a Glance</string>
@@ -104,13 +101,13 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="faw_no_permission_grant_title">What happens if I don’t grant permission for some sensors?</string>
     <string name="faw_no_permission_grant_description">If you deny permission for a sensor, that sensor will be disabled during recording. Other enabled sensors will continue functioning. You can always enable them later in Sensor Settings.</string>
     <string name="faq_auto_delete_data_title">Will my data be deleted automatically?</string>
-    <string name="faq_auto_delete_data_description">No. Nothing is deleted automatically at the moment. Auto-delete options are coming soon.</string>
+    <string name="faq_auto_delete_data_description">No. Nothing is deleted automatically.</string>
     <string name="faq_data_storage_title">How is my recording data stored?</string>
     <string name="faq_data_storage_description">Your data is stored on your device and uploaded to the Timeline server, session by session. It includes movement data, time intervals and any optional sensor input you enabled.</string>
     <string name="faq_insights_title">What insights can I gain from using this app?</string>
     <string name="faw_insights_description">You’ll see where you’ve been, how you traveled, how long you stayed, and how often you return to places. It’s a helpful way to reflect on routines, mobility, and travel time.</string>
     <string name="faq_data_deletion_title">How do I delete my data?</string>
-    <string name="faq_data_deletion_description">Use Delete Trajectory History in Timeline Settings. It clears your history from all your registered phones. Auto-delete is coming soon.</string>
+    <string name="faq_data_deletion_description">Use Delete Trajectory History under Recording &amp; Data. It clears your history from all your registered phones.</string>
     <string name="faq_force_stop_app_title">What happens if I force stop the app while recording?</string>
     <string name="faq_force_stop_description">If the app is force stopped, recording may keep running in the background until you stop it manually. Open the app and tap the red button to stop.</string>
     <string name="faq_missing_route_title">Why is the map not showing my full route?</string>
@@ -221,13 +218,9 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="view_your_history">View Your History</string>
     <string name="view_your_history_description">Swipe up the bottom sheet on the map to see daily summaries. Use the date bar to switch days, then tap a trip or a path to see its details.</string>
     <string name="get_start_tips">Need more help? Tap the profile icon in the top-right corner, then choose Help &amp; Guide.</string>
-    <string name="upload_frequency">Upload Frequency</string>
-    <string name="upload_frequency_description">Control how frequent you would like the app to upload data to cloud</string>
     <string name="recording_note">Note: Sensors cannot be toggled while recording is active.</string>
     <string name="auto_start_description">Automatically start recording your activity when the app is opened</string>
     <string name="auto_start_recording_off">Auto-Start Recording (off)</string>
-    <string name="auto_delete_on_off">Auto-delete (off)</string>
-    <string name="auto_delete_on_off_description">Automatically delete old location data after a chosen period</string>
     
     <string name="awaiting_approval_title">Account not approved</string>
     <string name="awaiting_approval_message">The account you signed in with has not been approved to use this app. You can sign in with a different account, or contact the app administrator to get this one approved.</string>
@@ -261,9 +254,9 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="exp_what_b1">• Buffer distance: how close counts as “near” your path. It is 50 m unless you type another value for a dataset.</string>
     <string name="exp_what_b2">• Dataset: the layer being measured, for example Hawker Centre, Sports Facility, Dengue Clusters or NDVI.</string>
     <string name="exp_choose_title">Choose what to calculate</string>
-    <string name="exp_choose_body">Tap the profile icon > Automatic Exposure Calculation, tick the datasets you want and tap Turn on automatic calculation.</string>
+    <string name="exp_choose_body">Tap the profile icon > Exposure Calculations, open Add a calculation, choose the calculations you want and tap Start calculating.</string>
     <string name="exp_choose_b1">• Select at least one dataset before turning it on.</string>
-    <string name="exp_choose_b2">• To stop one, remove it in Timeline Settings. Its results are deleted too.</string>
+    <string name="exp_choose_b2">• To stop one, tap Stop beside it on the same page. Its results are deleted too.</string>
     <string name="exp_map_title">Show datasets on the map</string>
     <string name="exp_map_body">On the same settings screen, tick up to 3 datasets to draw on the map. Each one gets its own colour and changes apply immediately.</string>
     <string name="exp_overview_title">Calculated Exposures</string>
@@ -283,9 +276,9 @@ To control how often data is sent to the server, use Timeline Settings > Upload 
     <string name="map_colour_title">Change how paths are coloured</string>
     <string name="map_colour_description">Open the profile icon > Developer Options and choose “Colour trajectories by”: Trips &amp; visits or Activity.</string>
     <string name="map_layers_title">Show exposure datasets</string>
-    <string name="map_layers_description">Choose up to 3 datasets in Automatic Exposure Calculation to draw them on the map, each in its own colour.</string>
+    <string name="map_layers_description">Choose up to 3 datasets in Exposure Calculations to draw them on the map, each in its own colour.</string>
     <string name="calculate_exposures">Get Your Exposure Results</string>
-    <string name="calculate_exposures_description">Open the profile icon &gt; Automatic Exposure Calculation, turn on what you want, then view the results from the side menu under Calculated Exposures.</string>
+    <string name="calculate_exposures_description">Open the profile icon &gt; Exposure Calculations, turn on what you want, then view the results from the side menu under Calculated Exposures.</string>
     <string name="faq_missing_exposure_title">Why is a day marked “Missing” in Calculated Exposures?</string>
     <string name="faq_missing_exposure_description">No exposure results exist for that day yet. Check that a calculation is turned on, then tap refresh later. If you recorded nothing that day, there is nothing to calculate.</string>
     <string name="faq_buffer_title">What is a buffer distance?</string>

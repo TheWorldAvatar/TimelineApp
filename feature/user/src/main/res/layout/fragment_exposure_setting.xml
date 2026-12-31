@@ -23,7 +23,7 @@
                 android:background="?attr/colorSurface"
                 app:navigationIcon="@drawable/back"
                 app:navigationIconTint="?attr/colorOnSurface"
-                app:title="Automatic Calculation"
+                app:title="Exposure Calculations"
                 app:titleTextAppearance="@style/TextAppearance.Material3.TitleLarge"
                 app:titleTextColor="?attr/colorOnSurface" />
 
@@ -47,6 +47,7 @@
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp"
                     app:cardBackgroundColor="?attr/colorSurface"
                     app:cardCornerRadius="16dp"
                     app:cardElevation="0dp"
@@ -59,18 +60,113 @@
                         android:orientation="vertical"
                         android:padding="16dp">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:id="@+id/header_running"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Calculate automatically"
-                            android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/title_running"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Currently running"
+                                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <ImageView
+                                android:id="@+id/chevron_running"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="@null"
+                                android:rotation="90"
+                                android:src="@drawable/ic_chevron_right"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/body_running"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/schedules_status"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <LinearLayout
+                            android:id="@+id/schedules_list"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:cardBackgroundColor="?attr/colorSurface"
+                    app:cardCornerRadius="16dp"
+                    app:cardElevation="0dp"
+                    app:strokeColor="?attr/colorOutlineVariant"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="16dp">
+
+                        <LinearLayout
+                            android:id="@+id/header_add"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/title_add"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="Add a calculation"
+                                android:textAppearance="@style/TextAppearance.Material3.TitleSmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <ImageView
+                                android:id="@+id/chevron_add"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="@null"
+                                android:rotation="90"
+                                android:src="@drawable/ic_chevron_right"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/body_add"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:text="Tick datasets and, if needed, type a radius in metres (50 if left blank). The server does the calculating. Stop one in Timeline Settings."
+                            android:text="Tap a button to select a calculation. The radius is 50 m unless you change it."
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -95,7 +191,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:minHeight="48dp"
-                            android:text="Turn on automatic calculation"
+                            android:text="Start calculating"
                             app:cornerRadius="12dp" />
 
                         <TextView
@@ -105,6 +201,7 @@
                             android:layout_marginTop="8dp"
                             android:textAppearance="@style/TextAppearance.Material3.BodySmall"
                             android:textColor="?attr/colorPrimary" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -133,6 +230,9 @@
                             android:orientation="horizontal">
 
                             <LinearLayout
+                                android:id="@+id/header_map"
+                                android:background="?attr/selectableItemBackground"
+                                android:minHeight="48dp"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_marginEnd="16dp"
@@ -155,11 +255,27 @@
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
 
+                            <ImageView
+                                android:id="@+id/chevron_map"
+                                android:layout_width="24dp"
+                                android:layout_height="24dp"
+                                android:contentDescription="@null"
+                                android:rotation="90"
+                                android:src="@drawable/ic_chevron_right"
+                                app:tint="?attr/colorOnSurfaceVariant" />
+
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/show_dataset_switch"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content" />
                         </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/body_map"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
 
                         <TextView
                             android:id="@+id/dataset_selector_hint"
@@ -176,6 +292,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:orientation="vertical" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

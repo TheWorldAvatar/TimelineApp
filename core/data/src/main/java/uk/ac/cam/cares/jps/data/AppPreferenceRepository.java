@@ -20,7 +20,6 @@ public class AppPreferenceRepository {
     private LoginRepository loginRepository;
     private final Logger LOGGER = Logger.getLogger(AppPreferenceRepository.class);
 
-    private final String KEY_UPLOAD_DURATION = "upload_duration";
     private final String KEY_AUTO_START_ENABLED = "autostart_enabled";
     private final String KEY_LOCATION_PERMISSION_PROMPTED = "location_permission_prompted";
     private final String KEY_TOOLTIPS_SKIP = "tooltip_skip";
@@ -86,14 +85,6 @@ public class AppPreferenceRepository {
                 callback.onFailure(error);
             }
         });
-    }
-
-    public void getUploadDuration(RepositoryCallback<String> callback) {
-        getFieldFromSharedPref(callback, KEY_UPLOAD_DURATION, String.class);
-    }
-
-    public void setUploadDuration(String duration) {
-        setFieldInSharedPref(KEY_UPLOAD_DURATION, duration);
     }
 
     public void getAutoStart(RepositoryCallback<Boolean> callback) {

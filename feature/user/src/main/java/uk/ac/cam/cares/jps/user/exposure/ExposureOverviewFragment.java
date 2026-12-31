@@ -35,6 +35,7 @@ import dagger.hilt.android.AndroidEntryPoint;
 import uk.ac.cam.cares.jps.ui.base.AppDrawerHost;
 import uk.ac.cam.cares.jps.user.R;
 import uk.ac.cam.cares.jps.user.databinding.FragmentExposureOverviewBinding;
+import uk.ac.cam.cares.jps.user.setting.ExposureSettingFragment;
 
 @AndroidEntryPoint
 public class ExposureOverviewFragment extends Fragment implements ExposureDayAdapter.Listener {
@@ -95,6 +96,8 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
             return false;
         });
 
+        binding.btnManageCalculations.setOnClickListener(v -> onSetUpCalculations());
+
         styleFilterTray();
 
         adapter = new ExposureDayAdapter(this);
@@ -139,7 +142,7 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
                     binding.tvEmptyStateSub.setText("Every trajectory day in this month already has exposure results.");
                 } else if (activeFilter == ExposureOverviewViewModel.Filter.CALCULATED) {
                     binding.tvEmptyState.setText("No results yet");
-                    binding.tvEmptyStateSub.setText("Turn on calculations under Automatic Exposure Calculation.");
+                    binding.tvEmptyStateSub.setText("Tap Add or stop calculations above.");
                 } else {
                     binding.tvEmptyState.setText("No trajectory days recorded");
                     binding.tvEmptyStateSub.setText("Record a trip or switch to another month above.");
@@ -272,7 +275,8 @@ public class ExposureOverviewFragment extends Fragment implements ExposureDayAda
 
     @Override
     public void onSetUpCalculations() {
-        NavHostFragment.findNavController(this).navigate(R.id.action_global_exposure_setting);
+        NavHostFragment.findNavController(this).navigate(R.id.action_global_exposure_setting,
+                ExposureSettingFragment.openCalculationsArgs());
     }
 
     @Override

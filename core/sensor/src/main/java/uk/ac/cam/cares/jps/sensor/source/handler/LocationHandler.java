@@ -42,7 +42,9 @@ import org.json.JSONObject;
  *      API 31+, so minSdk must be 31 or higher). The fused provider blends GPS, Wi-Fi and cell
  *      itself, so there is no separate GPS path. It is requested at a fixed rate
  *      (LOCATION_INTERVAL_MS = 2 s) with no minimum distance, so stationary fixes keep arriving.
- *   2. Every fix that passes the gates becomes the "last good fix".
+ *   2. Every fix that passes the gates becomes the "last good fix". A large jump that is too fast,
+ *      or unsupported by speed while satellites are lacking, is held back until later fixes
+ *      agree with it (see JumpFilter).
  *   3. A ticker records the last good fix on every tick. If a new good fix arrived since the
  *      previous tick, that is a fresh point; if not (bad fixes, tunnel, underground), the last
  *      good fix is recorded again (a "held" point), so the track has no gaps.
@@ -121,6 +123,9 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
     // The very first fix of a session must be this fresh (ms), so a stale cached fix can't start it.
     private static final long MAX_FIRST_FIX_AGE_MS = 5000;
 
+    // Any later fix older than this (ms) when delivered is a cached one and is ignored.
+    private static final long MAX_FIX_AGE_MS = 10_000;
+
     // A last good fix older than this (ms) is logged as "held" rather than fresh. Logging only;
     // it doesn't change what gets recorded. (Only logged while satellites are in use: with no
     // satellites, a held fix is expected and logging it every tick would be noise.)
@@ -155,6 +160,9 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
     // Most recent fix of any quality (diagnostics only).
     private Location latestLocation;
     private long latestReceivedMs;
+
+    // Holds back stray fixes far from the last good one.
+    private final JumpFilter jumpFilter = new JumpFilter();
 
     // Most recent fix that passed the gates. Re-recorded every tick until a newer one arrives.
     private Location lastGoodFix;
@@ -210,6 +218,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
                 synchronized (sensorDataLock) {
                     latestLocation = null;
                     lastGoodFix = null;
+                    jumpFilter.reset();
                 }
                 noSatsMode = false;
                 noGnssSinceMs = 0;
@@ -381,6 +390,8 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
                     && lastGoodFix == null
                     && fixAgeMs(location) > MAX_FIRST_FIX_AGE_MS) {
                 verdict = "REJECTED(stale first fix)";
+            } else if (!useMockLocation && fixAgeMs(location) > MAX_FIX_AGE_MS) {
+                verdict = "REJECTED(stale fix)";
             } else if (!useMockLocation
                     && satsUsed >= MIN_SATS_USED
                     && location.hasSpeed()
@@ -391,6 +402,13 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
                 // Slow and still close by: keep the previous good position. A slow walk that has
                 // left this radius is accepted, so it does not freeze into one place.
                 verdict = "REJECTED(STATIONARY)";
+                jumpFilter.stillThere(location.getElapsedRealtimeNanos() / 1_000_000);
+            } else if (!useMockLocation && !jumpFilter.accept(
+                    location.getLatitude(), location.getLongitude(), location.getAccuracy(),
+                    location.getElapsedRealtimeNanos() / 1_000_000,
+                    location.hasSpeed() ? location.getSpeed() : -1f,
+                    satsUsed >= 0 && satsUsed < MIN_SATS_USED)) {
+                verdict = "REJECTED(unconfirmed jump)";
             } else {
                 lastGoodFix = location;
                 verdict = "accepted";
@@ -631,6 +649,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         synchronized (sensorDataLock) {
             latestLocation = null;
             lastGoodFix = null;
+            jumpFilter.reset();
         }
         noGnssSinceMs = 0;
         noSatsMode = false; // every session starts in normal (3 s) mode
@@ -734,6 +753,7 @@ public class LocationHandler implements SensorHandler, SensorEventListener {
         synchronized (sensorDataLock) {
             latestLocation = null;
             lastGoodFix = null;   // forget the track when the session ends
+            jumpFilter.reset();
         }
 
         LOGGER.info("LOCATION: handler stopped");

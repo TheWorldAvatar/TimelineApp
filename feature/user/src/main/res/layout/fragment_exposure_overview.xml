@@ -130,6 +130,14 @@
             app:trackCornerRadius="4dp"
             app:trackThickness="6dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_manage_calculations"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Add or stop calculations" />
+
         <!-- Tonal Segmented Filter Bar -->
         <LinearLayout
             android:id="@+id/card_filter_group"

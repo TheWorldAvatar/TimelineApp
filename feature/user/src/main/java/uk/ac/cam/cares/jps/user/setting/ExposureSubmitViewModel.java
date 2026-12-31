@@ -20,6 +20,8 @@ public class ExposureSubmitViewModel extends ViewModel {
     private final ExposureCalculationAgentRepository calculationRepository;
     private final MutableLiveData<Boolean> running = new MutableLiveData<>(false);
     private final MutableLiveData<String> status = new MutableLiveData<>("");
+    /** True after a successful save until the page has reacted to it. */
+    private final MutableLiveData<Boolean> saved = new MutableLiveData<>(false);
 
     @Inject
     public ExposureSubmitViewModel(ExposureCalculationAgentRepository calculationRepository) {
@@ -34,6 +36,14 @@ public class ExposureSubmitViewModel extends ViewModel {
         return status;
     }
 
+    LiveData<Boolean> getSaved() {
+        return saved;
+    }
+
+    void consumeSaved() {
+        saved.setValue(false);
+    }
+
     void submit(List<ExposureScheduleRequest> requests) {
         if (Boolean.TRUE.equals(running.getValue())) return;
         running.setValue(true);
@@ -42,13 +52,14 @@ public class ExposureSubmitViewModel extends ViewModel {
         calculationRepository.registerSchedules(requests, new RepositoryCallback<>() {
             @Override
             public void onSuccess(Void unused) {
-                finish("Automatic calculation is on. Results appear once the server has calculated them.");
+                saved.postValue(true);
+                finish("");
             }
 
             @Override
             public void onFailure(Throwable error) {
                 finish("Could not turn on " + error.getMessage() + ". Others before it may be on; "
-                        + "check Timeline Settings, then try again.");
+                        + "check Currently running, then try again.");
             }
         });
     }

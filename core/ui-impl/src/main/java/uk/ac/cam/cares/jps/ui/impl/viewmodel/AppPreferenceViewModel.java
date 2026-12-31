@@ -27,9 +27,6 @@ public class AppPreferenceViewModel extends ViewModel {
     private final MutableLiveData<Boolean> _autoStart = new MutableLiveData<>(null);
     private final LiveData<Boolean> autoStart = _autoStart;
 
-    private final MutableLiveData<String> _uploadDuration = new MutableLiveData<>("15 minutes");
-    private final LiveData<String> uploadDuration = _uploadDuration;
-
     private final MutableLiveData<Boolean> _skipTooltips = new MutableLiveData<>(null);
     private final LiveData<Boolean> skipTooltips = _skipTooltips;
 
@@ -70,7 +67,6 @@ public class AppPreferenceViewModel extends ViewModel {
     public void loadAllPreferences() {
         loadAutoStart();
         loadSkipTooltips();
-        loadUploadDuration();
         loadLocationPermissionPrompted();
         loadUseMockLocation();
     }
@@ -93,26 +89,6 @@ public class AppPreferenceViewModel extends ViewModel {
     public void setAutoStart(Boolean val) {
         _autoStart.setValue(val);
         appPreferenceRepository.setAutoStart(_autoStart.getValue());
-    }
-
-    private void loadUploadDuration() {
-        RepositoryCallback<String> callback = new RepositoryCallback<>() {
-            @Override
-            public void onSuccess(String result) {
-                _uploadDuration.postValue(result);
-            }
-
-            @Override
-            public void onFailure(Throwable error) {
-                _accountError.postValue("Account error.");
-            }
-        };
-        appPreferenceRepository.getUploadDuration(callback);
-    }
-
-    public void setUploadDuration(String duration) {
-        _uploadDuration.setValue(duration);
-        appPreferenceRepository.setUploadDuration(duration);
     }
 
     private void loadSkipTooltips() {
@@ -181,10 +157,6 @@ public class AppPreferenceViewModel extends ViewModel {
 
     public LiveData<Boolean> getAutoStart() {
         return autoStart;
-    }
-
-    public LiveData<String> getUploadDuration() {
-        return uploadDuration;
     }
 
     public LiveData<Boolean> getSkipTooltips() {

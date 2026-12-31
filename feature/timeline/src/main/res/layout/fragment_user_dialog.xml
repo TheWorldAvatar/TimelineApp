@@ -276,7 +276,7 @@
                                 <TextView
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:text="Automatic Exposure Calculation"
+                                    android:text="Exposure Calculations"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13.5sp"
                                     android:textStyle="bold" />
@@ -285,7 +285,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="1dp"
-                                    android:text="Buffer distances &amp; environmental layers"
+                                    android:text="Add or stop calculations, map datasets"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="11.5sp" />
                             </LinearLayout>
@@ -330,7 +330,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginHorizontal="12dp"
                                 android:layout_weight="1"
-                                android:text="Timeline Settings"
+                                android:text="Recording &amp; Data"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="13.5sp"
                                 android:textStyle="bold" />
