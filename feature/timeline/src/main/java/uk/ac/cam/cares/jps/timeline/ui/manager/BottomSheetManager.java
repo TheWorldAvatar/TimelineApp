@@ -390,6 +390,11 @@ public class BottomSheetManager {
     private void configureExposureFeatureInfo() {
         exposureFeatureInfoViewModel.timelineResults.observe(lifecycleOwner, result -> {
             if (result == null || pendingSegment == null) return;
+            android.util.Log.d("EXPO", "window " + result.lowerbound + "-" + result.upperbound
+                    + " segment trip=" + pendingSegment.getTrip() + " replyLength=" + result.json.length());
+            for (int i = 0; i < result.json.length(); i += 3000) {
+                android.util.Log.d("EXPO", result.json.substring(i, Math.min(i + 3000, result.json.length())));
+            }
             // A late reply for a segment the user has since left: ignore it (it is already in the cache for next time)
             if (result.lowerbound != pendingSegment.getStartTime() || result.upperbound != pendingSegment.getEndTime()) return;
 
@@ -410,6 +415,7 @@ public class BottomSheetManager {
 
         exposureFeatureInfoViewModel.error.observe(lifecycleOwner, error -> {
             if (error != null) {
+                android.util.Log.e("EXPO", "request failed", error);
                 refreshing = false;
                 // Deliberately NOT clearing resultPages: if cached results are showing, keep them rather than
                 // replacing good (if slightly old) numbers with "No exposure data" because a refresh failed.
@@ -440,8 +446,10 @@ public class BottomSheetManager {
                         ? activityLabel
                         : formatTripKey(group.getString("key")));
                 buildResultPages(group.getJSONObject("results"));
+                android.util.Log.d("EXPO", "matched group, pages=" + resultPages.size());
                 return true;
             }
+            android.util.Log.d("EXPO", "no group matches segment trip=" + segment.getTrip());
             tripDetailIdTv.setText(fallbackSegmentTitle(segment));
         } catch (JSONException e) {
             LOGGER.error("Failed to parse exposure timeline results: " + e.getMessage(), e);
